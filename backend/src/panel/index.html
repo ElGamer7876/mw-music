@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Administración · MW Music</title>
+  <link rel="stylesheet" href="/admin/panel.css">
+  <script src="/admin/panel.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="marca" href="/admin">MW Music</a>
+    <div id="acciones" class="fila" hidden>
+      <button id="actualizar" type="button">Actualizar</button>
+      <button id="salir" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+  <main>
+    <h1>Administración</h1>
+    <p id="mensaje" role="status" aria-live="polite"></p>
+    <form id="acceso" class="tarjeta">
+      <label for="clave">Clave administrativa</label>
+      <div class="fila">
+        <input id="clave" type="password" autocomplete="current-password" required minlength="32" maxlength="256">
+        <button class="principal">Entrar</button>
+      </div>
+    </form>
+    <div id="panel" hidden>
+      <section aria-labelledby="proveedores-titulo">
+        <h2 id="proveedores-titulo">Proveedores</h2>
+        <div class="tarjeta tabla">
+          <table>
+            <thead><tr><th>Proveedor</th><th>Estado</th><th>Última conexión</th><th>Acciones</th></tr></thead>
+            <tbody id="proveedores"></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="limites-titulo">
+        <h2 id="limites-titulo">Límites por minuto</h2>
+        <form id="limites" class="tarjeta controles">
+          <label>Global <input name="global_per_minute" type="number" required min="1" max="300"></label>
+          <label>Por cliente <input name="client_per_minute" type="number" required min="1" max="300"></label>
+          <label>Autenticación <input name="auth_per_minute" type="number" required min="1" max="60"></label>
+          <button class="principal">Guardar</button>
+        </form>
+      </section>
+      <section aria-labelledby="clientes-titulo">
+        <h2 id="clientes-titulo">Autorizaciones de Lua</h2>
+        <form id="nuevo" class="tarjeta">
+          <label for="etiqueta">Nombre del dispositivo</label>
+          <div class="fila">
+            <input id="etiqueta" maxlength="120" required>
+            <button class="principal">Generar código</button>
+          </div>
+          <div id="entrega" hidden>
+            <label for="codigo">Código de un solo uso</label>
+            <div class="fila">
+              <input id="codigo" readonly>
+              <button id="copiar" type="button">Copiar</button>
+            </div>
+            <p>Vence en cinco minutos. En Mini World, abre el buscador e introduce <code>/mw</code> seguido del código.</p>
+          </div>
+        </form>
+        <div class="tarjeta tabla">
+          <table>
+            <thead><tr><th>Dispositivo</th><th>Estado</th><th>Vencimiento</th><th>Acciones</th></tr></thead>
+            <tbody id="dispositivos"></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="errores-titulo">
+        <h2 id="errores-titulo">Errores de proveedores</h2>
+        <div class="tarjeta" id="errores"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

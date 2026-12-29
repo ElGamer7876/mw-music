@@ -1,0 +1,22 @@
+services:
+  api:
+    image: mw-music:local
+    env_file: ${MW_ENV_FILE:-../.env}
+    ports:
+      - "127.0.0.1:19380:8080"
+    restart: "no"
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - state:/var/lib/mw-music
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  state:

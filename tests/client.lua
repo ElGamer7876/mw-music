@@ -1,0 +1,237 @@
+-- Simula las firmas observadas en Mini World. No reproduce audio.
+MWMusicConfig = {api_url = "https://music.example.test/", author = "Example author"}
+local queue, tick = {}, nil
+local opened, club, picker, scene = 0, nil, nil, {}
+local played, paused, resumed, stopped = 0, 0, 0, 0
+local paired, lastGet = false, nil
+local files, recordings = {}, {}
+local language = "esn"
+local modal
+local responses = {
+    pair = {token = "catalogo.temporal", expires_in = 3600},
+    first = {next_offset = 20, tracks = {
+        {id = "jamendo:1", source_id = "1", title = "Una", provider = "jamendo", audio = "https://audio.example/one", download = "https://audio.example/download/one.mp3", duration = 300},
+        {id = "audius:1", source_id = "1", title = "Dos", provider = "audius", audio = "https://audio.example/two", duration = 200},
+    }},
+    last = {tracks = {
+        {id = "audius:1", source_id = "1", title = "Dos", provider = "audius", audio = "https://audio.example/two", duration = 200},
+        {id = "audius:2", source_id = "2", title = "Tres", provider = "audius", audio = "https://audio.example/three", duration = 400},
+    }},
+}
+
+threadpool = {
+    work = function(_, callback) callback() end,
+    delay = function(_, timeout, callback) queue[#queue + 1] = {timeout, callback} end,
+}
+MiniHttp = {
+    Post = function(url, callback, key, headers, body, ca, priority, connect, timeout)
+        assert(url == "https://music.example.test/v1/pair" and headers == "Content-Type:application/json")
+        assert(key == "" and ca == "" and priority == 0 and connect == 8 and timeout == 30)
+        assert(body == "json de canje" and not paired)
+        paired = true
+        callback(200, "pair")
+    end,
+    Get = function(url, callback, key, ca, priority, connect, timeout)
+        assert(url:find("token=catalogo.temporal", 1, true))
+        assert(key == "" and ca == "" and priority == 0 and connect == 8 and timeout == 30)
+        lastGet = url
+        if url:find("offset=20", 1, true) then callback(200, "last") else callback(200, "first") end
+    end,
+}
+JSON = {
+    encode = function(_, value)
+        if value.tracks then
+            assert(value.version == 1 and value.tracks[1].source_id == "1")
+            assert(not value.tracks[1].audio and not value.tracks[1].download and not value.token)
+            local key = "history-" .. value.generation
+            recordings[key] = value
+            return key
+        end
+        assert(value.code == string.rep("a", 48))
+        return "json de canje"
+    end,
+    decode = function(_, body) return assert(responses[body] or recordings[body]) end,
+}
+function gFunc_getLanguage() return language end
+function gFunc_isStdioDirExist() return true end
+function gFunc_makeStdioDir() end
+function gFunc_readTxtFile(path) return files[path] or "" end
+function gFunc_writeTxtFile(path, body) files[path] = body end
+function gFunc_isStdioFileExist(path) return files[path] ~= nil end
+function gFunc_renameStdioPath(before, after) files[after], files[before] = files[before], nil end
+function gFunc_deleteStdioFile(path) files[path] = nil end
+ns_http = {func = {downloadFile = function(url, path, _, done)
+    assert(url == "https://audio.example/download/one.mp3")
+    files[path] = "fixture sin audio"
+    done({}, 0)
+end}}
+
+QQMusicPlayerIns = {
+    PlayMusicOperate = function(_, url, mode)
+        assert(url:match("^data/http/mw_music/track%-.*%.mp3$") and mode == 1 and files[url])
+        played = played + 1
+    end,
+    PauseMusicOperate = function() paused = paused + 1 end,
+    ResumeMusicOperate = function() resumed = resumed + 1 end,
+    StopMusicOperate = function() stopped = stopped + 1 end,
+    IsMusicReady = function() return true end,
+}
+
+local function createPicker()
+    local model = { LISTTYPE = {RECOMMEND = 1, NEAR = 2, SEARCH = 3}, PLAYSTATE = {PLAY = 1, STOP = 2}, lists = {}, kind = 1 }
+    function model:IsCloseUI() return self.closed end
+    function model:SetIsCloseUI(value) self.closed = value end
+    function model:SetIsSearching(value) self.searching = value end
+    function model:GetIsSearching() return self.searching end
+    function model:SetListType(value) self.kind = value end
+    function model:GetListType() return self.kind end
+    function model:SetSearchText(value) self.search = value end
+    function model:GetMusicList(kind) return self.lists[kind] end
+    function model:SetMusicList(kind, value)
+        if kind == 3 then
+            local current = self.lists[kind]
+            for _, item in ipairs(value.list) do current.list[#current.list + 1] = item end
+            current.count, current.total_count = #current.list, value.total_count
+        else
+            self.lists[kind] = value
+        end
+    end
+    function model:ClearSearchList() self.lists[3] = {list = {}, count = 0, total_count = 0} end
+    function model:AddDetailMusicList() end
+    function model:AddDetailMusic() end
+    function model:AddRecentPlay(track) table.insert(self.lists[2], 1, track) end
+    function model:SetPlayingMusic(track) self.playingTrack = track end
+    function model:SetPlaying(value) self.playing = value end
+    function model:SetPlayState(value) self.playState = value end
+    local ctrl = {model = model}
+    local input = { text = "" }
+    function input:getText() return self.text end
+    function input:setText(text) self.text = text end
+    ctrl.view = {
+        widget = {searchEdit = input}, data = {},
+        OnSearchMusic = function() ctrl:SearchMusic(input.text) end,
+        SetLoading = function() end, RefreshTime = function() end,
+    }
+    function ctrl:Refresh() self.model:SetIsCloseUI(false); self:OnClickLeftItem(self.model:GetListType()) end
+    function ctrl:OnClickLeftItem(kind)
+        self.model:SetListType(kind)
+        if kind == 1 then self:RequestRecommendList() end
+    end
+    function ctrl:Reset() end
+    function ctrl:RefreshMusicList() end
+    function ctrl:RefreshLeftList() end
+    return ctrl
+end
+
+local scheduler = {
+    luaScheduler = {},
+    regGloabel = function(_, callback, interval, repeats)
+        assert(not tick and interval == 0.5 and repeats == -1)
+        tick = callback
+        return "simulated-scheduler-key"
+    end,
+}
+local ui = {}
+function ui:GetCtrl(kind) if kind == "MiniClubPlayer" then return club end; return picker end
+function ui:CloseUI() picker:Reset(); picker.model, picker.view = nil, nil; picker = nil end
+function ui:OpenUI(kind, package, controller)
+    assert(package == "miniui/miniworld/QQMusicPlayer")
+    if kind == "QQMusicPlayer" then
+        assert(controller == "MiniClubPlayerAutoGen")
+        assert(not club)
+        club, opened = {}, opened + 1
+    else
+        assert(controller == "QQMusicTriggerAutoGen")
+        picker = createPicker()
+    end
+end
+
+local instances = {
+    MiniUIManager = ui, MiniUIScheduler = scheduler,
+    MiniUISceneMgr = { getCurrentSceneRootNode = function() return scene end },
+    MINIUIMessageBox = {
+        ShowMessageBox = function(_, mode, title, content)
+            assert(mode == 1 and title == "MW Music")
+            modal = content
+        end,
+    },
+}
+function GetInst(name) return instances[name] end
+
+local script = assert(loadfile("client/MWMusic.lua"))
+script()
+script()
+assert(not club and not tick and #queue == 1 and queue[1][1] == 2, "inicialización prematura o duplicada")
+queue[1][2]()
+tick(); tick(); tick(); tick()
+assert(opened == 1)
+club:OpenMusicPlayer()
+local expectedCredits = {
+    esn = "Creado por", en = "Created by", vie = "Tạo bởi",
+    ptb = "Criado por", rus = "Создано",
+}
+for locale, prefix in pairs(expectedCredits) do
+    language = locale
+    picker.view.widget.searchEdit.text = "/about"
+    picker.view:OnSearchMusic()
+    assert(modal == prefix .. " Example author")
+end
+picker.view.widget.searchEdit.text = "/mw " .. string.rep("a", 48)
+picker.view:OnSearchMusic()
+assert(paired and picker.view.widget.searchEdit.text == "", "el código debe canjearse sin persistir en la búsqueda")
+picker:SearchMusic("pista & voz")
+assert(lastGet:find("q=pista%20%26%20voz", 1, true))
+local data = picker.model:GetMusicList(3)
+assert(data.count == 2 and data.total_count == 3)
+assert(data.list[1].song_id ~= data.list[2].song_id, "IDs de proveedores distintos")
+picker:GetSearchList("pista & voz")
+assert(lastGet:find("offset=20", 1, true))
+assert(data.count == 3 and data.total_count == 3, "paginación con deduplicación")
+picker:SetPlayingMusic(data.list[1], 1)
+tick()
+assert(picker.model.playing and played == 1)
+assert(files["data/http/mw_music/history-1.json"] == "history-1", "se guarda un historial sin URLs ni tokens")
+picker:OnButtonStateChange(picker.model.PLAYSTATE.STOP)
+assert(not picker.model.playing and paused == 1)
+picker:OnButtonStateChange(picker.model.PLAYSTATE.PLAY)
+assert(picker.model.playing and resumed == 1)
+local savedTime = os.time
+local later = savedTime() + 5
+os.time = function() return later end
+local previous = picker
+ui:CloseUI()
+tick()
+assert(opened == 1 and picker and picker ~= previous, "recupera un selector retirado por el juego")
+assert(picker.model.playingTrack == data.list[1] and picker.model.playing)
+previous = picker
+ui:CloseUI()
+scene, club = nil, nil
+tick()
+assert(not picker and opened == 1, "no abre el selector durante la carga del mapa")
+scene = {}
+later = later + 5
+tick(); tick(); tick()
+assert(opened == 2 and picker and picker ~= previous, "restaura el selector que estaba abierto")
+assert(picker.model.playingTrack == data.list[1] and picker.model.playing)
+assert(played == 1 and stopped == 0, "la restauración no reinicia el audio")
+picker:OnClose()
+assert(not picker and stopped == 0, "cerrar el selector no reinicia el audio")
+later = later + 5
+scene, club = {}, nil
+tick(); tick(); tick()
+assert(opened == 3 and not picker, "respeta el cierre manual al cambiar de mapa")
+club:OpenMusicPlayer()
+assert(picker.model.playingTrack == data.list[1] and picker.model.playing)
+assert(picker.model:GetMusicList(2)[1].mwKey == "jamendo:1")
+assert(played == 1 and stopped == 0, "el cambio de mapa con el mismo reproductor conserva audio e historial")
+os.time = savedTime
+picker:OnClose()
+rawset(_G, "__mwMusicPrivateClient", nil)
+queue, tick, club = {}, nil, nil
+script()
+queue[1][2]()
+tick(); tick(); tick()
+club:OpenMusicPlayer()
+assert(picker.model:GetMusicList(2)[1].mwKey == "jamendo:1")
+assert(not picker.model:GetMusicList(2)[1].song_play_url, "el historial renueva la URL al seleccionar")
+print("OK cliente Lua simulado, canje, audio local, créditos en cinco idiomas, mapas e historial tras reinicio")

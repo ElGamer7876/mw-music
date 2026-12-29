@@ -1,0 +1,68 @@
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --ink: #f3e9d6;
+  --muted: #b7ac9b;
+  --paper: #161513;
+  --surface: #1c1b18;
+  --rule: #3b372e;
+  --amber: #f2b75e;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: "Space Grotesk", system-ui, sans-serif;
+  font-family: var(--sans);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; }
+.frame { width: min(1060px, calc(100% - 3rem)); margin-inline: auto; }
+.bar { border-bottom: 1px solid var(--rule); }
+.bar-content { display: flex; align-items: center; min-height: 74px; }
+.brand { display: inline-flex; align-items: center; gap: .6rem; color: inherit; font-size: 1.1rem; font-weight: 700; text-decoration: none; }
+.brand-icon { display: block; border: 1px solid var(--rule); border-radius: 8px; }
+.layout { display: grid; grid-template-columns: 1.05fr 1fr; align-items: center; gap: clamp(2rem, 7vw, 7rem); min-height: min(685px, calc(100vh - 74px)); padding-block: 4rem; }
+.intro { padding-block: 1.5rem; }
+.intro h1 { font-size: clamp(3.2rem, 7.5vw, 6.85rem); line-height: .91; letter-spacing: -.085em; font-weight: 650; margin: 1.7rem 0 1.4rem; max-width: 8ch; }
+.intro p { color: var(--muted); max-width: 32ch; font-size: clamp(1rem, 1.35vw, 1.15rem); line-height: 1.65; margin: 0; }
+.mechanism { display: flex; align-items: center; width: 104px; height: 26px; color: var(--amber); }
+.port { width: 23px; height: 23px; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
+.port::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.port-out { color: #7d6a4c; }
+.line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--amber), #7d6a4c); }
+.terminal { border: 1px solid #4c4436; border-radius: 11px; background: var(--surface); box-shadow: 0 24px 80px #0d0c0b80; overflow: hidden; }
+.terminal-header { display: flex; align-items: center; gap: .65rem; padding: 1.05rem 1.35rem; border-bottom: 1px solid var(--rule); background: #211e19; }
+.terminal-header h2 { font: 600 .76rem/1.3 var(--mono); letter-spacing: .075em; text-transform: uppercase; margin: 0; }
+.signal { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 3px #f2b75e23; }
+.terminal-body { padding: clamp(1.25rem, 3.2vw, 2.2rem); }
+label { display: block; font-weight: 650; margin-bottom: .55rem; }
+.steps { display: grid; gap: .55rem; color: var(--muted); margin: 0 0 1.5rem; padding-left: 1.4rem; line-height: 1.5; }
+.steps li { padding-left: .25rem; }
+.steps li::marker { color: var(--amber); font-weight: 700; }
+textarea { display: block; width: 100%; color: inherit; font: .91rem/1.5 var(--mono); padding: .84rem .87rem; background: #12110f; border: 1px solid #504839; border-radius: 6px; min-width: 0; resize: none; overflow-wrap: anywhere; }
+.hint { color: var(--muted); font-size: .83rem; margin: .65rem 0 1.45rem; line-height: 1.5; }
+.expires { font: .78rem/1.5 var(--mono); color: var(--amber); }
+.primary { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 48px; padding: .6rem .9rem; gap: .8rem; background: var(--amber); color: #19150e; font: 700 .94rem/1.2 var(--sans); border: 1px solid var(--amber); border-radius: 6px; cursor: pointer; }
+.primary:hover { background: #ffd08a; }
+.primary:disabled { opacity: .62; cursor: default; }
+.primary span { font-size: 1.2rem; }
+#notice { color: #ffb49c; margin: 1rem 0 0; line-height: 1.5; font-size: .86rem; }
+#notice:empty { display: none; }
+#notice[data-ok="true"] { color: var(--muted); }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+.primary:focus-visible { outline-color: var(--ink); }
+@media (max-width: 695px) {
+  .frame { width: min(470px, calc(100% - 2rem)); }
+  .bar-content { min-height: 61px; }
+  .brand-icon { width: 38px; height: 38px; }
+  .layout { grid-template-columns: 1fr; min-height: initial; gap: 1.3rem; padding-block: 1.8rem 3rem; }
+  .intro { padding-block: .6rem; }
+  .intro h1 { margin-top: 1rem; }
+}

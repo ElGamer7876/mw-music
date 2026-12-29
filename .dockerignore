@@ -1,0 +1,8 @@
+.git
+.env
+**/.env
+*.secret
+backend/target
+data
+dist
+*.zip

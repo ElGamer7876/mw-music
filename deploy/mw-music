@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "${MW_DEPLOY_DIR:-/opt/mw-music}"
+export MW_ENV_FILE="${MW_ENV_FILE:-$PWD/.env}"
+case "${1:-}" in
+ start) docker compose up -d ;;
+ stop) docker compose stop ;;
+ restart) docker compose restart ;;
+ status) docker compose ps ;;
+ logs) docker compose logs --tail=100 api ;;
+ stats) docker stats --no-stream "$(docker compose ps -q api)" ;;
+ *) echo "Usage: mw-music start|stop|restart|status|logs|stats"; exit 2 ;;
+esac

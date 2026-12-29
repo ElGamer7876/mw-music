@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Link your device · MW Music</title>
+  <link rel="icon" type="image/png" sizes="200x200" href="/mw-icon.png">
+  <link rel="apple-touch-icon" href="/mw-icon.png">
+  <link rel="stylesheet" href="/pair.css">
+  <script defer src="/pair.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="frame bar-content">
+      <a class="brand" href="/" aria-label="MW Music home">
+        <img class="brand-icon" src="/mw-icon.png" width="44" height="44" alt="">
+        <span>MW Music</span>
+      </a>
+    </div>
+  </header>
+  <main class="frame layout">
+    <div class="intro">
+      <div class="mechanism" aria-hidden="true">
+        <span class="port port-in"></span>
+        <span class="line"></span>
+        <span class="port port-out"></span>
+      </div>
+      <h1>Link your device</h1>
+      <p>Generate a one-time code to connect MW Music in Mini World.</p>
+    </div>
+    <section class="terminal" aria-labelledby="access-heading">
+      <div class="terminal-header">
+        <span class="signal" aria-hidden="true"></span>
+        <h2 id="access-heading">How to connect</h2>
+      </div>
+      <div class="terminal-body">
+        <ol class="steps">
+          <li>Generate and copy your code.</li>
+          <li>Open the MW Music search box in Mini World.</li>
+          <li>Paste the full command and submit it.</li>
+        </ol>
+        <button id="prepare" class="primary" type="button" disabled>Generate code <span aria-hidden="true">→</span></button>
+        <div id="handoff" hidden>
+          <label for="command">Your one-time command</label>
+          <textarea id="command" rows="2" readonly spellcheck="false" aria-describedby="expires"></textarea>
+          <p class="hint expires" id="expires"></p>
+          <button id="copy" class="primary" type="button">Copy command <span aria-hidden="true">↗</span></button>
+        </div>
+        <p id="notice" role="status" aria-live="polite"></p>
+        <noscript><p>Enable JavaScript to generate a code.</p></noscript>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
