@@ -81,6 +81,9 @@ async function cargar() {
   const datos = await solicitar("status");
   if (vigente !== generacion) return;
   elemento("proveedores").replaceChildren(...datos.providers.map((proveedor) => {
+    if (proveedor.allowed === false) {
+      return fila([proveedores[proveedor.id], "Deshabilitado en el servidor", "Sin comprobar"]);
+    }
     const ruta = "providers/" + proveedor.id;
     const ultima = proveedor.last_check;
     const verificacion = ultima ? (ultima.error ? errorProveedor(ultima.error) : "Correcta") + " · " + fecha(ultima.at) : "Sin comprobar";

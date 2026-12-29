@@ -105,10 +105,15 @@ impl App {
             settings.limits.global_per_minute,
         )?;
         // Las solicitudes de catálogo y medios solo necesitan esta instantánea de proveedores.
-        let mut enabled = settings.enabled.clone();
-        if settings.public_devices.contains_key(subject) {
-            enabled.insert(Provider::Navidrome, false);
-        }
+        let public = settings.public_devices.contains_key(subject);
+        let enabled = Provider::ALL
+            .into_iter()
+            .map(|provider| {
+                let allowed = self.config.provider_allowed(provider)
+                    && (!public || self.config.public_provider_allowed(provider));
+                (provider, allowed && settings.enabled(provider))
+            })
+            .collect();
         let snapshot = Settings {
             enabled,
             limits: settings.limits,

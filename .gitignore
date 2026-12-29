@@ -6,3 +6,4 @@ dist/
 *.zip
 client/config.local.lua
 client/MWMusic.local.lua
+deploy/compose.local.yaml

@@ -69,10 +69,12 @@ async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<
     let settings = app.store.settings.lock().await;
     let observations = app.observations.lock().await;
     let providers = Provider::ALL.map(|provider| {
+        let allowed = app.config.provider_allowed(provider);
         json!({
             "id": provider,
-            "configured": app.config.configured(provider),
-            "enabled": settings.enabled(provider),
+            "allowed": allowed,
+            "configured": allowed && app.config.configured(provider),
+            "enabled": allowed && settings.enabled(provider),
             "last_check": observations.providers.get(&provider),
         })
     });
@@ -114,6 +116,9 @@ async fn provider(
     Json(input): Json<Toggle>,
 ) -> Result<StatusCode, ApiError> {
     authorize(&app, &headers)?;
+    if !app.config.provider_allowed(provider) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     app.store
         .change(|settings| {
             settings.enabled.insert(provider, input.enabled);
@@ -129,6 +134,9 @@ async fn check(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&app, &headers)?;
+    if !app.config.provider_allowed(provider) {
+        return Ok(Json(json!({"status": "disabled"})));
+    }
     let _slot = app
         .catalog_slots
         .try_acquire()

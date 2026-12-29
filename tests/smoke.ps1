@@ -65,6 +65,8 @@ $null = New-Item -ItemType Directory -Path $stationDir -Force
 $env:MW_BIND = "127.0.0.1:$apiPort"
 $env:MW_PUBLIC_URL = $base
 $env:MW_STATE_DIR = $stateDir
+$env:MW_PROVIDERS = ''
+$env:MW_PUBLIC_PROVIDERS = ''
 $env:AGENT_SECRET = "agent-" + [Guid]::NewGuid().ToString('N')
 $env:ADMIN_SECRET = "admin-" + [Guid]::NewGuid().ToString('N')
 $env:SESSION_SECRET = "session-" + [Guid]::NewGuid().ToString('N')
@@ -191,6 +193,29 @@ try {
         $freshArchive = (Call-Api "/v1/track?provider=archive&id=$id" 200 $agent.token).Content | ConvertFrom-Json
         Assert-Equal $freshArchive.tracks[0].id $licensedTrack.id 'recuperación de pista con licencia de Archive'
     }
+
+    $null = Call-Api /admin/api/limits 204 $admin PUT @{ global_per_minute = 80; client_per_minute = 20; auth_per_minute = 20 }
+    $nextCode = (Call-Api /v1/pair/public 201 '' POST -Origin $base).Content | ConvertFrom-Json
+    $nextGrant = (Call-Api /v1/pair 200 '' POST @{ code = $nextCode.code }).Content | ConvertFrom-Json
+    $nextTrack = (Call-Api '/v1/track?provider=azuracast&id=fixture-track' 200 $nextGrant.token).Content | ConvertFrom-Json
+
+    Stop-Process -InputObject $backend
+    $backend.WaitForExit()
+    $env:MW_PROVIDERS = 'azuracast'
+    $env:MW_PUBLIC_PROVIDERS = 'none'
+    $env:NAVIDROME_URL = 'ignored-provider-invalid-url'
+    $backend = Start-Backend
+    $filtered = (Call-Api '/v1/search?q=test-station' 200 $agent.token).Content | ConvertFrom-Json
+    Assert-Equal $filtered.providers.archive.status 'disabled' 'catálogo excluido por el servidor'
+    Assert-Equal $filtered.tracks[0].id 'azuracast:fixture-track' 'biblioteca seleccionada disponible para agentes'
+    $publicFiltered = (Call-Api '/v1/search?provider=azuracast&q=test-station' 200 $nextGrant.token).Content | ConvertFrom-Json
+    Assert-Equal $publicFiltered.providers.azuracast.status 'disabled' 'biblioteca excluida de la vinculación pública'
+    $null = Call-Api '/v1/track?provider=azuracast&id=fixture-track' 503 $nextGrant.token
+    $null = Call-Api $nextTrack.tracks[0].audio 503
+    $null = Call-Api '/v1/navidrome/test-song/url' 503 $agent.token
+    $null = Call-Api /admin/api/providers/archive 403 $admin PUT @{ enabled = $true }
+    $blockedProbe = (Call-Api /admin/api/providers/archive/check 200 $admin POST).Content | ConvertFrom-Json
+    Assert-Equal $blockedProbe.status 'disabled' 'el panel no consulta servicios excluidos'
 } finally {
     foreach ($process in @($backend, $fixture)) {
         if ($process -and !$process.HasExited) {

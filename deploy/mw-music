@@ -2,12 +2,15 @@
 set -eu
 cd "${MW_DEPLOY_DIR:-/opt/mw-music}"
 export MW_ENV_FILE="${MW_ENV_FILE:-$PWD/.env}"
+compose() {
+ docker compose --env-file "$MW_ENV_FILE" "$@"
+}
 case "${1:-}" in
- start) docker compose up -d ;;
- stop) docker compose stop ;;
- restart) docker compose restart ;;
- status) docker compose ps ;;
- logs) docker compose logs --tail=100 api ;;
- stats) docker stats --no-stream "$(docker compose ps -q api)" ;;
+ start) compose up -d ;;
+ stop) compose stop ;;
+ restart) compose restart ;;
+ status) compose ps ;;
+ logs) compose logs --tail=100 api ;;
+ stats) docker stats --no-stream "$(compose ps -q api)" ;;
  *) echo "Usage: mw-music start|stop|restart|status|logs|stats"; exit 2 ;;
 esac

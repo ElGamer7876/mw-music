@@ -2,7 +2,12 @@ use crate::{auth, azuracast::Library};
 use axum::http::StatusCode;
 use reqwest::{header::HeaderValue, Url};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, env, io, net::SocketAddr, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, io,
+    net::SocketAddr,
+    path::PathBuf,
+};
 use tokio::{fs, sync::Mutex};
 
 pub const MAX_PUBLIC_DEVICES: usize = 256;
@@ -48,6 +53,8 @@ pub struct Config {
     pub audius: Option<HeaderValue>,
     pub navidrome: Option<Navidrome>,
     pub azuracast: Option<Library>,
+    providers: BTreeSet<Provider>,
+    public_providers: BTreeSet<Provider>,
 }
 
 pub struct Navidrome {
@@ -88,6 +95,27 @@ fn parse_url(raw: &str, allow_local_http: bool) -> Option<Url> {
     None
 }
 
+fn provider_selection(
+    name: &str,
+    raw: Option<&str>,
+    supported: &[Provider],
+) -> Result<BTreeSet<Provider>, String> {
+    match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
+        None => Ok(supported.iter().copied().collect()),
+        Some("none") => Ok(BTreeSet::new()),
+        Some(raw) => raw
+            .split(',')
+            .map(|item| {
+                supported
+                    .iter()
+                    .copied()
+                    .find(|provider| provider.name() == item.trim())
+                    .ok_or_else(|| format!("{name}: proveedor no válido o no permitido"))
+            })
+            .collect(),
+    }
+}
+
 impl Config {
     pub fn load() -> Result<Self, String> {
         let session_secret = secret("SESSION_SECRET")?.ok_or("Falta SESSION_SECRET")?;
@@ -109,12 +137,41 @@ impl Config {
             .unwrap_or("0.0.0.0:8080")
             .parse()
             .map_err(|_| "MW_BIND debe ser una dirección IP con puerto")?;
-        let audius = value("AUDIUS_API_KEY")
+        let providers = provider_selection(
+            "MW_PROVIDERS",
+            value("MW_PROVIDERS").as_deref(),
+            &Provider::ALL,
+        )?;
+        let public_providers = provider_selection(
+            "MW_PUBLIC_PROVIDERS",
+            value("MW_PUBLIC_PROVIDERS").as_deref(),
+            &[
+                Provider::Jamendo,
+                Provider::Audius,
+                Provider::Archive,
+                Provider::Azuracast,
+            ],
+        )?;
+        let jamendo = providers
+            .contains(&Provider::Jamendo)
+            .then(|| value("JAMENDO_CLIENT_ID"))
+            .flatten();
+        let audius = providers
+            .contains(&Provider::Audius)
+            .then(|| value("AUDIUS_API_KEY"))
+            .flatten()
             .map(|key| HeaderValue::from_str(&format!("Bearer {key}")))
             .transpose()
             .map_err(|_| "AUDIUS_API_KEY no es válida")?;
-        let navidrome = Self::navidrome()?;
-        let azuracast = value("AZURACAST_CATALOG")
+        let navidrome = if providers.contains(&Provider::Navidrome) {
+            Self::navidrome()?
+        } else {
+            None
+        };
+        let azuracast = providers
+            .contains(&Provider::Azuracast)
+            .then(|| value("AZURACAST_CATALOG"))
+            .flatten()
             .map(|catalog| {
                 let root = value("AZURACAST_MEDIA_ROOT").ok_or("Falta AZURACAST_MEDIA_ROOT")?;
                 Library::open(&catalog, &root)
@@ -129,10 +186,12 @@ impl Config {
             session_secret,
             agent_secret,
             admin_secret,
-            jamendo: value("JAMENDO_CLIENT_ID"),
+            jamendo,
             audius,
             navidrome,
             azuracast,
+            providers,
+            public_providers,
         })
     }
 
@@ -185,6 +244,14 @@ impl Config {
             Provider::Azuracast => self.azuracast.is_some(),
             Provider::Audius | Provider::Archive => true,
         }
+    }
+
+    pub fn provider_allowed(&self, provider: Provider) -> bool {
+        self.providers.contains(&provider)
+    }
+
+    pub fn public_provider_allowed(&self, provider: Provider) -> bool {
+        self.public_providers.contains(&provider)
     }
 }
 
@@ -353,5 +420,20 @@ mod tests {
         assert!(parse_url("http://example.org", false).is_none());
         assert!(parse_url("http://127.0.0.1:5000", false).is_some());
         assert!(parse_url("http://navidrome:4533", true).is_some());
+    }
+
+    #[test]
+    fn selects_only_supported_providers_and_keeps_the_blank_default() {
+        let supported = [Provider::Audius, Provider::Archive];
+        let parse = |raw| provider_selection("MW_PUBLIC_PROVIDERS", raw, &supported);
+        assert_eq!(parse(None).unwrap(), BTreeSet::from(supported));
+        assert_eq!(parse(Some(" ")).unwrap(), BTreeSet::from(supported));
+        assert_eq!(
+            parse(Some(" audius, audius ")).unwrap(),
+            BTreeSet::from([Provider::Audius])
+        );
+        assert!(parse(Some("none")).unwrap().is_empty());
+        assert!(parse(Some("archive,navidrome")).is_err());
+        assert!(parse(Some("archive,")).is_err());
     }
 }

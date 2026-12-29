@@ -4,7 +4,9 @@ Search and play music in Mini World. The web page gives players a one-time code 
 
 ## Server setup
 
-You need Docker with Compose and a hostname with HTTPS. Build the image from the repo root.
+Use Docker Compose or run the Rust binary directly. For remote clients, give the API an HTTPS hostname and put a TLS reverse proxy in front of it.
+
+### Docker Compose
 
 ```bash
 docker build -f deploy/Dockerfile -t mw-music:local .
@@ -15,18 +17,36 @@ Open `.env` and set `MW_PUBLIC_URL` to your HTTPS origin, such as `https://music
 
 ```bash
 openssl rand -hex 32
-docker compose -f deploy/compose.yaml up -d
+docker compose --env-file .env -f deploy/compose.yaml up -d
 curl -fsS http://127.0.0.1:19380/health
 ```
 
-The container listens on port 8080 and Compose publishes it on loopback port 19380. Put your HTTPS proxy in front of it. [Nginx example](deploy/nginx/mw-music.conf.example).
+By default, Compose publishes container port `8080` on `127.0.0.1:19380` and stores settings in the `state` volume. Set `MW_HOST_IP`, `MW_HOST_PORT`, `MW_IMAGE`, or `MW_RESTART` in `.env` to change the published address, image, or restart policy. If you change the container port, set both `MW_BIND` and `MW_CONTAINER_PORT`. Point your reverse proxy at the published address. [Nginx example](deploy/nginx/mw-music.conf.example).
+
+For an installed Compose project, `deploy/mw-music` uses `/opt/mw-music` and its `.env` by default. Set `MW_DEPLOY_DIR` or `MW_ENV_FILE` for a different layout.
+
+### Native binary
+
+Build it from the repo root. Copy `.env.example` to `.env` and fill in the same URL and secrets. Set `MW_BIND=127.0.0.1:19380` and `MW_STATE_DIR` to an absolute directory writable by the service user.
+
+```bash
+cargo build --manifest-path backend/Cargo.toml --release --locked
+set -a
+. ./.env
+set +a
+./backend/target/release/mw-music
+```
+
+Use shell quoting in `.env` when sourcing it this way. To keep the API running across reboots, use your service manager with the same environment and service user.
 
 - Use `/` to generate a pairing code and `/admin` to configure providers, limits and devices.
 - A pairing code works once and expires after five minutes. The client keeps its session in memory.
-- Compose stores server settings in the `state` volume.
-- On an installed server, `deploy/mw-music` uses `/opt/mw-music` by default. Set `MW_DEPLOY_DIR` or `MW_ENV_FILE` for a different layout.
 
 ### Music sources
+
+Use `MW_PROVIDERS` to select the services the server can use. For example, `MW_PROVIDERS=navidrome,azuracast` keeps all searches on those two libraries. Leave it blank for the default set of five or set it to `none` to run without a music source. Credentials and mounts for excluded providers are ignored. The admin panel can pause any provider in the list, and its choices survive restarts.
+
+`MW_PUBLIC_PROVIDERS` selects what a player who pairs from the web page can use. For example, `MW_PUBLIC_PROVIDERS=archive` limits public pairing to Internet Archive. Use `none` for an empty public catalogue. The public list is further limited by `MW_PROVIDERS` and by the panel settings. Navidrome is available to devices paired by an admin and to agents. Restart the native service or run `docker compose --env-file .env -f deploy/compose.yaml up -d` after editing `.env`.
 
 | Source | Setup |
 | --- | --- |
@@ -34,13 +54,26 @@ The container listens on port 8080 and Compose publishes it on loopback port 193
 | Audius | Public catalogue. Set `AUDIUS_API_KEY` if you use an application key. |
 | Internet Archive | Searches Creative Commons MP3s in `opensource_audio`. |
 | Navidrome | Set its URL, user, token and salt. Access is issued through the admin panel. |
-| AzuraCast | Set `AZURACAST_CATALOG` and `AZURACAST_MEDIA_ROOT`. Mount the selected libraries in read-only mode. Public devices can access the selected tracks. |
+| AzuraCast | Set `AZURACAST_CATALOG` and `AZURACAST_MEDIA_ROOT`. Mount the selected libraries in read-only mode for Compose. |
 
 Use [the AzuraCast exporter](deploy/azuracast-catalog.py) on the Docker host to index the station slugs you choose. It includes MP3 tracks of at least 30 seconds. Mount the catalogue directory and one `media` directory per station slug, then restart the API after replacing the index.
 
 ```bash
 sudo python3 deploy/azuracast-catalog.py /path/to/catalog.json station-one station-two
 ```
+
+For Compose, add a local override such as `deploy/compose.local.yaml`. Set the AzuraCast paths in `.env` to `/library/catalog/catalog.json` and `/library/media`. Each station directory inside the media root must match its slug in the index.
+
+```yaml
+services:
+  api:
+    volumes:
+      - /path/to/catalog-directory:/library/catalog:ro
+      - /path/to/station-one/media:/library/media/station-one:ro
+      - /path/to/station-two/media:/library/media/station-two:ro
+```
+
+Start with `docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.local.yaml up -d`. Keep the override local if it contains server paths.
 
 ## Lua client setup
 
@@ -59,6 +92,16 @@ Load `client/MWMusic.local.lua` with the normal script loader of a compatible Mi
 3. Paste the full `/mw ...` command into the search box and submit it.
 
 Use `/about` to open the credit dialog. The client keeps its recent tracks on disk and requests a fresh stream link when you play one again. [Runtime details](client/COMPATIBILITY.md).
+
+## Download site
+
+Build the static home page with the HTTPS origin of your API and its pairing portal. The build puts the same origin into the downloadable Lua client.
+
+```powershell
+pwsh -NoProfile -File site/build.ps1 -ApiUrl https://api.example.com
+```
+
+Serve `dist/site` from your static web host. Keep `site-assets` and `downloads` at the root of the site. To serve it from a dedicated HTTPS host in Nginx, use the [static locations example](deploy/nginx/mw-music-site.locations.conf.example). The **Get key** links open your API's pairing page, where players generate a key and copy the `/mw` command. Each key can be used once within five minutes.
 
 ## Notes
 

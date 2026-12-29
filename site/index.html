@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Download MW Music for Mini World, link your Lua client with a one-time key, and play music in-game.">
+  <title>MW Music for Mini World</title>
+  <link rel="icon" type="image/png" href="/site-assets/mw-icon.png">
+  <link rel="stylesheet" href="/site-assets/site.css">
+</head>
+<body>
+  <header class="shell topbar">
+    <a class="wordmark" href="/">
+      <img src="/site-assets/mw-icon.png" width="34" height="34" alt="">
+      <span>MW Music</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#setup">Setup</a>
+      <a href="#catalog">Catalog</a>
+      <a href="https://github.com/ElGamer7876/mw-music">GitHub</a>
+    </nav>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-content">
+        <p class="eyebrow">Lua client for Mini World</p>
+        <h1 id="hero-title">Play music<br><em>in Mini World.</em></h1>
+        <p class="lead">Find a track, play it in-game, and pick up where you left off from your recent tracks. Download the Lua client and use a one-time key to link it.</p>
+        <div class="actions">
+          <a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>
+          <a class="button secondary" href="__PAIRING_URL__" aria-describedby="key-notice">Get key <span aria-hidden="true">↗</span></a>
+        </div>
+        <p class="notice" id="key-notice">Get key opens the pairing portal. Each key expires after <strong>5 minutes</strong> and works once.</p>
+      </div>
+      <div class="deck" aria-hidden="true">
+        <div class="record"><div class="record-label"><img src="/site-assets/mw-icon.png" width="104" height="104" alt=""></div></div>
+        <div class="arm"><i></i></div>
+      </div>
+    </section>
+
+    <section class="section" id="setup" aria-labelledby="setup-title">
+      <h2 id="setup-title">Set up the player</h2>
+      <ol class="setup-list">
+        <li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime. The download is a script. You’ll need your own script loader.</p></li>
+        <li><h3>Generate a key</h3><p>Open <a href="__PAIRING_URL__">Get key</a> and select <strong>Generate code</strong>. Copy the full <code>/mw</code> command while the key is active.</p></li>
+        <li><h3>Link it in-game</h3><p>Paste the command into the MW Music search box and submit it. Once linked, search by track or artist to start listening.</p></li>
+      </ol>
+    </section>
+
+    <section class="section notes" id="catalog" aria-labelledby="catalog-title">
+      <div>
+        <h2 id="catalog-title">What’s in the catalog?</h2>
+        <p>The MW Music server chooses which libraries are available. The software supports AzuraCast, Jamendo, Audius, Internet Archive, and private Navidrome libraries. Your recent tracks are saved locally by the client.</p>
+      </div>
+      <div>
+        <h2>When a key expires</h2>
+        <p>Go back to the pairing portal, generate a new key, and paste the new command in-game. The same steps apply if you’ve already used a key.</p>
+        <a href="__PAIRING_URL__">Open the pairing portal <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section class="section self-host" aria-labelledby="server-title">
+      <h2 id="server-title">Run your own server</h2>
+      <p>Set up the API with Docker or the native binary, choose which services your players can use, and build a Lua client for your own server URL.</p>
+      <a href="https://github.com/ElGamer7876/mw-music#server-setup">Read the server and client setup <span aria-hidden="true">↗</span></a>
+    </section>
+  </main>
+  <footer class="shell footer">
+    <span>MW Music for Mini World</span>
+    <a href="https://github.com/ElGamer7876/mw-music">Source code · MIT</a>
+  </footer>
+</body>
+</html>
