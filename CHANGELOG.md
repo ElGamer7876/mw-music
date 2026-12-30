@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 · Client hotfix
+
+- Pause and resume work from both player controls. A pause requested while the track is loading is applied when the native player is ready.
+
 ## 0.2.0
 
 1. Compatibility. Pairing now requires protocol 2. The server also rejects catalog and media credentials issued by the previous protocol. Players must download the current Lua file and generate a fresh key.

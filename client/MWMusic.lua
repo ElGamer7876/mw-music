@@ -374,7 +374,9 @@ local function updatePlayer(ctrl, repaint)
     local widgets = view.widget
     if widgets and widgets.bouttonPlay then
         local button = widgets.bouttonPlay:getController("ButtonPlay")
-        if button then button:setSelectedIndex(play.started and view.BUTTONSTATE.PLAY or view.BUTTONSTATE.STOP) end
+        local canPause = play.started or (play.loading and not play.pauseRequested)
+        if button then button:setSelectedIndex(canPause and view.BUTTONSTATE.PLAY or view.BUTTONSTATE.STOP) end
+        native(widgets.bouttonPlay, "setTouchable", play.player ~= nil or play.loading or play.logged == true)
     end
     view:RefreshTime()
 end
@@ -423,6 +425,14 @@ local function discard(path)
 end
 
 local function operate(play, action)
+    if play.engine == "trigger" and action ~= "Stop" then
+        -- El gestor puede omitir PauseQQMusic si su indicador isPlaying quedó desincronizado.
+        local ok, result = native(play.readiness, action .. "MusicOperate")
+        if not ok or result == false then return false end
+        play.player.m_CurState = action == "Pause" and 2 or 1
+        play.player.isPlaying = action == "Resume"
+        return true
+    end
     local method = action .. (play.engine == "trigger" and "QQMusic" or "MusicOperate")
     local ok, result = native(play.player, method)
     return ok and result ~= false
@@ -632,18 +642,31 @@ local function advance(ctrl)
     note("No hay otra pista en la cola ni en las recomendaciones.")
 end
 
+local function markStarted(play)
+    play.started = os.time()
+    if not play.logged then
+        play.logged = true
+        remember(play.track)
+    end
+end
+
 local function changePlayback(ctrl, pause)
     local play = state.play
-    if not play or play.loading then return end
-    if pause and play.started then
+    if not play then return end
+    if play.loading then
+        if (play.pauseRequested == true) ~= pause then
+            play.pauseRequested = pause
+            if play.player then operate(play, pause and "Pause" or "Resume") end
+        end
+    elseif pause and play.started then
         if operate(play, "Pause") then
             play.position, play.started = clock(play), nil
         else
             note("El reproductor no pudo pausar la pista.")
         end
-    elseif not pause and not play.started then
-        if operate(play, "Resume") then
-            play.started = os.time()
+    elseif not pause and not play.started and (play.player or play.logged) then
+        if play.player and operate(play, "Resume") then
+            markStarted(play)
         else
             local position = play.track.song_play_time > play.position and play.position or 0
             local sequence, sequenceIndex = play.sequence, play.sequenceIndex
@@ -653,6 +676,14 @@ local function changePlayback(ctrl, pause)
     end
     updatePlayer(ctrl, false)
     updateMenu()
+end
+
+local function togglePlayback(ctrl)
+    local play = state.play
+    if not play or (not play.loading and not play.player and not play.logged) then return false end
+    local pause = play.started ~= nil or (play.loading and not play.pauseRequested)
+    changePlayback(ctrl, pause)
+    return true
 end
 
 local function searchPage(ctrl, query, emptyPages)
@@ -701,6 +732,7 @@ local function attachPicker(ctrl, ui)
     local inheritedLeft = ctrl.OnClickLeftItem
     local inheritedSearchMusic = ctrl.SearchMusic
     local inheritedSearch = view.OnSearchMusic
+    local inheritedToggle = view.bouttonState
     local closeKey, nextKey, dispatcher
     local closeButton = view.widget and view.widget.bouttonClose
     local nextButton = view.widget and view.widget.bouttonNext
@@ -821,6 +853,9 @@ local function attachPicker(ctrl, ui)
         inheritedSearch(self)
     end
     function ctrl:GetSearchList(query) searchPage(self, query, 0) end
+    function view:bouttonState(...)
+        if not togglePlayback(ctrl) and inheritedToggle then inheritedToggle(self, ...) end
+    end
     function ctrl:SetPlayingMusic(track, index)
         if not track or not track.mwKey then return end
         for i, queued in ipairs(state.queue) do
@@ -902,7 +937,7 @@ local function attachClub(ui, club)
     end
     function club:M_playerButtonPlayClick(...)
         local play = state.play
-        if play and (play.player or play.loading) then changePlayback(state.picker, play.started ~= nil)
+        if play and (play.player or play.loading) then togglePlayback(state.picker)
         elseif inheritedPlay then inheritedPlay(self, ...) end
     end
     function club:M_playerButtonNextClick(...)
@@ -990,8 +1025,12 @@ local function tick()
         elseif play.loading then
             local checked, ready = native(play.readiness, "IsMusicReady")
             if checked and ready then
-                play.started, play.loading = os.time(), false
-                remember(play.track)
+                play.loading = false
+                if not play.pauseRequested or not operate(play, "Pause") then
+                    if play.pauseRequested then note("El reproductor no pudo pausar la pista.") end
+                    markStarted(play)
+                end
+                play.pauseRequested = nil
                 updatePlayer(state.picker, true)
                 if visible(state.picker) then state.picker:RefreshMusicList() end
             elseif os.time() - play.opened >= (play.file and 12 or 25) then

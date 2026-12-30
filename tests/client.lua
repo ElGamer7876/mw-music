@@ -262,9 +262,9 @@ tick()
 assert(picker.model.playing and played == 1)
 assert(menuTrack and menuTrack.mwKey == "jamendo:1" and menuCover and menuCover:match("%.jpg_$"), "el menú muestra la pista y su carátula")
 assert(files["data/http/mw_music/history-1.json"] == "history-1", "se guarda un historial sin URLs ni tokens")
-picker:OnButtonStateChange(picker.model.PLAYSTATE.STOP)
+picker.view:bouttonState()
 assert(not picker.model.playing and paused == 1)
-picker:OnButtonStateChange(picker.model.PLAYSTATE.PLAY)
+club:M_playerButtonPlayClick()
 assert(picker.model.playing and resumed == 1)
 local savedTime = os.time
 local later = savedTime() + 5
@@ -334,4 +334,28 @@ assert(tick and tick == previousScheduler, "vuelve a registrar el callback si Mi
 uid = 300000001
 tick()
 assert(#picker.model:GetMusicList(2) == 0, "el historial de otro UID no se mezcla con el anterior")
-print("OK Lua simulado: canje, créditos, enlaces, recomendaciones, restauración e historial")
+local ready, triggerPause, triggerResume, triggerOpen = false, 0, 0, 0
+local trigger = {
+    IsMusicReady = function() return ready end,
+    PauseMusicOperate = function() triggerPause = triggerPause + 1 end,
+    ResumeMusicOperate = function() triggerResume = triggerResume + 1 end,
+}
+QQMusicPlayer4Trigger = {GetSingletonPtr = function() return trigger end}
+local manager = {
+    PlayMusicOperate = function() triggerOpen = triggerOpen + 1 end,
+    PauseQQMusic = function() error("el método condicional no debe usarse para pausar") end,
+    ResumeQQMusic = function() error("el método condicional no debe usarse para reanudar") end,
+}
+instances.QQMusicTriggerManager = manager
+picker:SetPlayingMusic(data.list[1], 1)
+picker.view:bouttonState()
+assert(triggerPause == 1 and manager.m_CurState == 2, "el selector envía la pausa durante la carga")
+ready = true
+tick()
+assert(triggerPause == 2 and not picker.model.playing, "el audio queda pausado cuando llega la señal de listo")
+club:M_playerButtonPlayClick()
+assert(triggerResume == 1 and manager.m_CurState == 1 and picker.model.playing, "el menú reanuda la misma pista")
+manager.isPlaying = false
+club:M_playerButtonPlayClick()
+assert(triggerOpen == 1 and triggerPause == 3 and not picker.model.playing, "la pausa funciona con el estado del gestor desincronizado")
+print("OK Lua simulado: canje, pausa, reanudación, créditos, recomendaciones, restauración e historial")
