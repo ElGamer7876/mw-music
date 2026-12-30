@@ -95,11 +95,11 @@ pwsh -NoProfile -File client/build.ps1
 
 Load `client/MWMusic.local.lua` with the normal script loader of a compatible Mini World Lua runtime.
 
-1. Open the server homepage and select **Generate code**.
-2. Open the MW Music search box in Mini World.
-3. Paste the full `/mw ...` command into the search box and submit it.
+1. Use **Get key** in the player sidebar or open the server homepage.
+2. Select **Generate code** on the pairing page.
+3. Paste the copied text into the player search box and submit it. A bare key or the full `/mw ...` command both work.
 
-Use `/about` to open the credit dialog. The client keeps its recent tracks on disk and requests a fresh stream link when you play one again. [Runtime details](client/COMPATIBILITY.md).
+The **Get key** button disappears when the client verifies the link and returns when it expires. Open **About** for creator links and **Help** (or enter `/help` in the search box) for available shortcuts. The client keeps its recent tracks on disk and requests a fresh stream link when you play one again. [Runtime details](client/COMPATIBILITY.md).
 
 ### Play local MP3s
 
@@ -109,7 +109,7 @@ The importer copies MP3 files from the folder you choose into your Mini World ru
 pwsh -NoProfile -File client/import-music.ps1 -MusicDirectory 'C:\Music' -GameDataDirectory 'C:\path\to\MiniWorld\data'
 ```
 
-Open **Local library** or enter `/library` in the search box. Search by title in that tab or enter `/library name` from another tab. Use `/queue add` and `/queue remove` with a selected track, or `/queue clear` to empty your personal queue. Local tracks can play before linking to the server. For a local-only client, leave `api_url` blank. Known track durations support automatic advance. You can also use Next when a file has no duration metadata.
+Open **Local library** and search by title. Select a track and use **Queue actions** to add it. Open **Queue** and use **Queue actions** there to remove a track or clear the list. Local tracks can play before linking to the server. For a local-only client, leave `api_url` blank. Known track durations support automatic advance. You can also use Next when a file has no duration metadata.
 
 The client keeps local filenames and listening history on your device. Local playback and the personal queue work independently of the map room script.
 

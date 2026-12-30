@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 · Player controls
+
+- Use the sidebar to manage the personal queue, open the pairing page or check help. Search box shortcuts still work, including `/help`.
+
 ## 0.2.0 · Installer and privacy
 
 - Install or uninstall the managed Lua file. The Windows installer detects existing data folders for Roaming profiles and Steam installations.

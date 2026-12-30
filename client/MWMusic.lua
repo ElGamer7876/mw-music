@@ -7,8 +7,8 @@ if not API and origin ~= nil and origin ~= "" then
     print("[MW Music] Set api_url to your server's HTTPS origin in the client configuration.")
     return
 end
-local ONLINE_PROMPT = API and ("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
-    or "El catálogo en línea requiere configurar api_url. Puedes abrir /library para escuchar tus archivos."
+local ONLINE_PROMPT = API and "Abre el botón de vinculación del reproductor para acceder al catálogo."
+    or "El catálogo en línea requiere configurar api_url. Abre Biblioteca local para escuchar tus archivos."
 local AUTHOR = type(config.author) == "string" and config.author:match("^%s*(.-)%s*$")
 local CLUB = "MiniClubPlayerAutoGen"
 local PICKER = "QQMusicTriggerAutoGen"
@@ -23,6 +23,9 @@ local ABOUT = "mw-music-about"
 local QUEUE = "mw-music-queue"
 local LIBRARY = "mw-music-library"
 local PRIVACY = "mw-music-privacy"
+local QUEUE_ACTIONS = "mw-music-queue-actions"
+local GET_KEY = "mw-music-get-key"
+local HELP = "mw-music-help"
 local CLIENT_PROTOCOL = 2
 local CREDITS = {
     en = {"About", "Created by", "Close"},
@@ -37,6 +40,38 @@ local MENU_TEXT = {
     vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord", "Nhạc cục bộ", "Quyền riêng tư"},
     ptb = {"Fila", "Site", "Links", "Bio", "Discord", "Biblioteca local", "Privacidade"},
     rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord", "Локальная музыка", "Приватность"},
+}
+local ACTION_TEXT = {
+    en = {
+        "Get key", "Help", "Queue actions", "Add selected", "Remove selected", "Clear queue",
+        "Clear all tracks from the queue?", "Open pairing page",
+        "Generate a key on the pairing page, then paste it into the player search box. It expires in 5 minutes.",
+        "Use the sidebar to browse your library, edit the queue or open privacy settings. Select a track before adding or removing it.",
+    },
+    esn = {
+        "Obtener clave", "Ayuda", "Opciones de cola", "Añadir selección", "Quitar selección", "Vaciar cola",
+        "¿Quitar todas las pistas de la cola?", "Abrir página de vinculación",
+        "Genera una clave en la página de vinculación y pégala en el buscador del reproductor. Vence en 5 minutos.",
+        "Usa el menú lateral para abrir tu biblioteca, editar la cola o gestionar tu privacidad. Selecciona una pista antes de añadirla o quitarla.",
+    },
+    vie = {
+        "Lấy mã", "Trợ giúp", "Tùy chọn hàng đợi", "Thêm bài đã chọn", "Xóa bài đã chọn", "Xóa hàng đợi",
+        "Xóa tất cả bài hát khỏi hàng đợi?", "Mở trang liên kết",
+        "Tạo mã trên trang liên kết rồi dán vào ô tìm kiếm của trình phát. Mã hết hạn sau 5 phút.",
+        "Dùng thanh bên để mở thư viện, chỉnh hàng đợi hoặc cài đặt quyền riêng tư. Chọn bài hát trước khi thêm hoặc xóa.",
+    },
+    ptb = {
+        "Obter chave", "Ajuda", "Opções da fila", "Adicionar seleção", "Remover seleção", "Limpar fila",
+        "Remover todas as faixas da fila?", "Abrir página de vinculação",
+        "Gere uma chave na página de vinculação e cole na busca do player. A chave expira em 5 minutos.",
+        "Use o menu lateral para abrir a biblioteca, editar a fila ou gerenciar a privacidade. Selecione uma faixa antes de adicionar ou remover.",
+    },
+    rus = {
+        "Получить ключ", "Помощь", "Управление очередью", "Добавить выбранное", "Удалить выбранное", "Очистить очередь",
+        "Удалить все треки из очереди?", "Открыть страницу подключения",
+        "Создайте ключ на странице подключения и вставьте его в строку поиска. Ключ действует 5 минут.",
+        "В боковом меню можно открыть библиотеку, изменить очередь и настроить приватность. Выберите трек, чтобы добавить или удалить его.",
+    },
 }
 
 if rawget(_G, KEY) then return end
@@ -428,7 +463,47 @@ end
 
 local function language()
     local locale = gameLanguage()
-    return CREDITS[locale] or CREDITS.en, MENU_TEXT[locale] or MENU_TEXT.en
+    return CREDITS[locale] or CREDITS.en, MENU_TEXT[locale] or MENU_TEXT.en, ACTION_TEXT[locale] or ACTION_TEXT.en
+end
+
+local function showGetKey()
+    return API ~= nil and (not state.token or state.expires <= os.time())
+end
+
+local function openUrl(url)
+    if type(config.open_url) == "function" then
+        local ok, opened = pcall(config.open_url, url)
+        return ok and opened == true
+    end
+end
+
+local function help(ctrl)
+    local box = instance("MINIUIMessageBox")
+    local credits, _, actions = language()
+    local commands = "/help · /library [filter] · /queue · /queue add|remove|clear · /privacy · /about"
+    if API then commands = commands .. " · /mw <key>" end
+    local content = actions[10] .. "\n\n" .. commands
+    if not native(box, "ShowMessageBox", 1, actions[2], content, {credits[3]}, ctrl,
+        {function() native(box, "HideMessageBox") end}) then note(content) end
+end
+
+local function getKey(ctrl)
+    if not showGetKey() then return end
+    local box = instance("MINIUIMessageBox")
+    local credits, _, actions = language()
+    local url = API .. "/"
+    if not native(box, "ShowMessageBox", 2, actions[1], actions[9] .. "\n" .. url,
+        {actions[8], credits[3]}, ctrl, {
+            function()
+                if openUrl(url) then
+                    native(box, "HideMessageBox")
+                else
+                    native(box, "ShowMessageBox", 1, actions[1], actions[9] .. "\n" .. url,
+                        {credits[3]}, ctrl, {function() native(box, "HideMessageBox") end})
+                end
+            end,
+            function() native(box, "HideMessageBox") end,
+        }) then note(actions[9] .. " " .. url) end
 end
 
 local function privacy(ctrl)
@@ -465,10 +540,7 @@ local function about(ctrl)
         if not https(url) then return end
         buttons[#buttons + 1] = title
         actions[#actions + 1] = function()
-            if type(config.open_url) == "function" then
-                local ok, opened = pcall(config.open_url, url)
-                if ok and opened == true then close(); return end
-            end
+            if openUrl(url) then close(); return end
             native(box, "ShowMessageBox", 1, "MW Music", url, {copy[3]}, ctrl, {close})
         end
     end
@@ -879,6 +951,7 @@ local function attachPicker(ctrl, ui)
     ctrl.mwPrivate = true
     local model, view = ctrl.model, ctrl.view
     local inheritedRefresh, inheritedReset = ctrl.Refresh, ctrl.Reset
+    local inheritedRefreshLeft = ctrl.RefreshLeftList
     local inheritedLeft = ctrl.OnClickLeftItem
     local inheritedSearchMusic = ctrl.SearchMusic
     local inheritedSearch = view.OnSearchMusic
@@ -911,19 +984,91 @@ local function attachPicker(ctrl, ui)
         end
     end
 
-    if ctrl.define and type(ctrl.define.leftInfos) == "table" then
+    local customEntries = {
+        [LIBRARY] = true, [QUEUE] = true, [QUEUE_ACTIONS] = true, [PRIVACY] = true,
+        [ABOUT] = true, [HELP] = true, [GET_KEY] = true,
+    }
+    local function refreshMenuEntries()
+        local getKeyVisible = showGetKey()
+        if ctrl.mwGetKeyVisible == getKeyVisible then return end
+        if not ctrl.define or type(ctrl.define.leftInfos) ~= "table" then return end
         local entries = {}
-        for _, item in ipairs(ctrl.define.leftInfos) do entries[#entries + 1] = item end
-        local credits, menu = language()
+        for _, item in ipairs(ctrl.define.leftInfos) do
+            if not customEntries[item.type] then entries[#entries + 1] = item end
+        end
+        local credits, menu, actions = language()
+        if getKeyVisible then entries[#entries + 1] = {title = actions[1], type = GET_KEY} end
         entries[#entries + 1] = {title = menu[6], type = LIBRARY}
         entries[#entries + 1] = {title = menu[1], type = QUEUE}
+        entries[#entries + 1] = {title = actions[3], type = QUEUE_ACTIONS}
         entries[#entries + 1] = {title = menu[7], type = PRIVACY}
         entries[#entries + 1] = {title = credits[1], type = ABOUT}
+        entries[#entries + 1] = {title = actions[2], type = HELP}
         ctrl.define.leftInfos = entries
+        ctrl.mwGetKeyVisible = getKeyVisible
+    end
+
+    local function changeQueue(action)
+        if not visible(ctrl) then return end
+        if action == "clear" then
+            if #state.queue > 0 then countMetric("features", "queue") end
+            for i = #state.queue, 1, -1 do state.queue[i] = nil end
+            ctrl:RefreshMusicList()
+            return
+        end
+        local selected = ctrl:GetSelectMusic()
+        if not selected or not selected.mwKey then
+            note("Selecciona una pista.")
+            return
+        end
+        if action == "add" then ctrl:OnAddMusic(selected.song_id); return end
+        for i, track in ipairs(state.queue) do
+            if track.mwKey == selected.mwKey then
+                table.remove(state.queue, i)
+                countMetric("features", "queue")
+                break
+            end
+        end
+        ctrl:RefreshMusicList()
+    end
+
+    local function queueActions()
+        local box = instance("MINIUIMessageBox")
+        local credits, menu, actions = language()
+        local selected = ctrl:GetSelectMusic()
+        local content = selected and selected.mwKey and selected.song_name or menu[1]
+        if model:GetListType() == QUEUE then
+            native(box, "ShowMessageBox", 2, actions[3], content, {actions[5], actions[6]}, ctrl, {
+                function() changeQueue("remove") end,
+                function()
+                    native(box, "ShowMessageBox", 2, actions[3], actions[7], {actions[6], credits[3]}, ctrl, {
+                        function() changeQueue("clear") end,
+                        function() native(box, "HideMessageBox") end,
+                    })
+                end,
+            })
+        else
+            native(box, "ShowMessageBox", 2, actions[3], content, {actions[4], menu[1]}, ctrl, {
+                function() changeQueue("add") end,
+                function()
+                    ctrl:OnClickLeftItem(QUEUE)
+                    ctrl:RefreshLeftList()
+                end,
+            })
+        end
+    end
+
+    refreshMenuEntries()
+    function ctrl:RefreshLeftList(...)
+        refreshMenuEntries()
+        return inheritedRefreshLeft(self, ...)
     end
     function ctrl:OnClickLeftItem(kind)
         if kind == ABOUT then about(self); return end
         if kind == PRIVACY then privacy(self); return end
+        if kind == HELP then help(self); return end
+        if kind == GET_KEY then getKey(self); return end
+        if kind == QUEUE_ACTIONS then queueActions(); return end
         if kind == QUEUE or kind == LIBRARY then
             if kind == LIBRARY and model:GetListType() ~= LIBRARY then countMetric("features", "library") end
             local tracks = kind == QUEUE and state.queue or localLibrary(self.mwLocalFilter)
@@ -938,6 +1083,7 @@ local function attachPicker(ctrl, ui)
 
     function ctrl:Refresh()
         state.picker = self
+        refreshMenuEntries()
         self.model:SetMusicList(self.model.LISTTYPE.NEAR, state.history)
         self.model:AddDetailMusicList(state.history)
         bindButtons()
@@ -989,6 +1135,10 @@ local function attachPicker(ctrl, ui)
         local input = self.widget.searchEdit
         local text = input and input:getText()
         local code = type(text) == "string" and text:match("^%s*/mw%s+(%S+)%s*$")
+        if type(text) == "string" and showGetKey() then
+            local key = text:match("^%s*(%x+)%s*$")
+            if key and #key == 48 then code = key end
+        end
         local localFilter = type(text) == "string" and text:match("^%s*/library%s+(.-)%s*$")
         if type(text) == "string" and text:match("^%s*/library%s*$") then localFilter = "" end
         if localFilter then
@@ -1008,6 +1158,11 @@ local function attachPicker(ctrl, ui)
             privacy(ctrl)
             return
         end
+        if type(text) == "string" and text:match("^%s*/help%s*$") then
+            input:setText("")
+            help(ctrl)
+            return
+        end
         if type(text) == "string" and text:match("^%s*/queue%s*$") then
             input:setText("")
             ctrl:OnClickLeftItem(QUEUE)
@@ -1017,27 +1172,7 @@ local function attachPicker(ctrl, ui)
         local queueAction = type(text) == "string" and text:match("^%s*/queue%s+(%a+)%s*$")
         if queueAction == "add" or queueAction == "remove" or queueAction == "clear" then
             input:setText("")
-            if queueAction == "clear" then
-                if #state.queue > 0 then countMetric("features", "queue") end
-                for i = #state.queue, 1, -1 do state.queue[i] = nil end
-                ctrl:RefreshMusicList()
-            else
-                local selected = ctrl:GetSelectMusic()
-                if not selected or not selected.mwKey then
-                    note("Selecciona una pista.")
-                elseif queueAction == "add" then
-                    ctrl:OnAddMusic(selected.song_id)
-                else
-                    for i, track in ipairs(state.queue) do
-                        if track.mwKey == selected.mwKey then
-                            table.remove(state.queue, i)
-                            countMetric("features", "queue")
-                            break
-                        end
-                    end
-                    ctrl:RefreshMusicList()
-                end
-            end
+            changeQueue(queueAction)
             return
         end
         if code then
@@ -1222,6 +1357,9 @@ local function tick()
     sendMetrics()
     refreshScene()
     local picker, feed = state.picker, state.recommendations
+    if visible(picker) and picker.mwGetKeyVisible ~= nil and picker.mwGetKeyVisible ~= showGetKey() then
+        picker:RefreshLeftList()
+    end
     if visible(picker) and picker.model:GetListType() == picker.model.LISTTYPE.RECOMMEND
         and state.token and state.expires > os.time()
         and (not feed or (not feed.loading and feed.refreshAt <= os.time())) then
@@ -1299,7 +1437,7 @@ local function initialize()
     rawset(_G, "MWMusicConnect", pair)
     rawset(_G, "MWMusicVolume", volume)
     rawset(_G, "MWMusicAbout", function() about(state.picker) end)
-    note(API and ONLINE_PROMPT or "Abre Biblioteca local o escribe /library para escuchar tus MP3.")
+    note(API and ONLINE_PROMPT or "Abre Biblioteca local para escuchar tus MP3.")
 end
 
 deferred(2, initialize)

@@ -147,7 +147,7 @@ local function createPicker()
     function model:SetPlayingMusic(track) self.playingTrack = track end
     function model:SetPlaying(value) self.playing = value end
     function model:SetPlayState(value) self.playState = value end
-    local ctrl = {model = model, shown = true}
+    local ctrl = {model = model, shown = true, define = {leftInfos = {{title = "Recommendations", type = 1}}}}
     local input = { text = "" }
     function input:getText() return self.text end
     function input:setText(text) self.text = text end
@@ -225,8 +225,8 @@ local instances = {
     MiniUISceneMgr = { getCurrentSceneRootNode = function() return scene end },
     MINIUIMessageBox = {
         ShowMessageBox = function(_, mode, title, content, buttons, _, actions)
-            assert((title == "MW Music" or title == "Privacidad") and #buttons == #actions)
-            modal = {mode = mode, content = content, buttons = buttons, actions = actions}
+            assert(type(title) == "string" and #buttons == #actions)
+            modal = {mode = mode, title = title, content = content, buttons = buttons, actions = actions}
         end,
     },
     MiniUIEventDispatcher = {
@@ -251,6 +251,22 @@ queue[1][2]()
 tick(); tick(); tick(); tick()
 assert(opened == 1)
 club:OpenMusicPlayer()
+local function hasMenuEntry(kind)
+    for _, item in ipairs(picker.define.leftInfos) do
+        if item.type == kind then return true end
+    end
+    return false
+end
+assert(hasMenuEntry("mw-music-help") and hasMenuEntry("mw-music-get-key"))
+picker:OnClickLeftItem("mw-music-help")
+assert(modal.title == "Ayuda" and modal.content:find("/queue", 1, true))
+picker.view.widget.searchEdit.text = "  /help  "
+picker.view:OnSearchMusic()
+assert(modal.title == "Ayuda" and picker.view.widget.searchEdit.text == "")
+picker:OnClickLeftItem("mw-music-get-key")
+assert(modal.title == "Obtener clave" and modal.content:find("https://music.example.test/", 1, true))
+modal.actions[1]()
+assert(openedUrl == "https://music.example.test/")
 local expectedCredits = {
     esn = "Creado por", en = "Created by", vie = "Tạo bởi",
     ptb = "Criado por", rus = "Создано",
@@ -261,6 +277,7 @@ for locale, prefix in pairs(expectedCredits) do
     picker.view:OnSearchMusic()
     assert(modal.content == prefix .. " Example author" and modal.mode == 2)
 end
+language = "esn"
 modal.actions[1]()
 assert(modal.content == "https://example.test/home", "la página sigue visible si el cargador no abre URL")
 MWMusicAbout()
@@ -271,9 +288,17 @@ MWMusicAbout()
 modal.actions[2]()
 modal.actions[2]()
 assert(openedUrl == "https://example.test/discord")
-picker.view.widget.searchEdit.text = "/mw " .. string.rep("a", 48)
+picker.view.widget.searchEdit.text = string.rep("a", 48)
 picker.view:OnSearchMusic()
 assert(paired and picker.view.widget.searchEdit.text == "", "el código debe canjearse sin persistir en la búsqueda")
+assert(not hasMenuEntry("mw-music-get-key"), "la vinculación oculta su botón")
+local clientState = rawget(_G, "__mwMusicPrivateClient")
+local expires = clientState.expires
+clientState.expires = 0
+tick()
+assert(hasMenuEntry("mw-music-get-key"), "la vinculación vuelve a aparecer al vencer")
+clientState.expires = expires
+tick()
 assert(recommendationRequests == 1 and #picker.model:GetMusicList(1) == 2, "carga recomendaciones al vincular")
 picker:OnClickLeftItem(1)
 assert(recommendationRequests == 1, "reutiliza la lista enviada por el servidor")
@@ -289,8 +314,11 @@ picker:OnAddMusic(data.list[1].song_id, data.list[1])
 picker:OnClickLeftItem("mw-music-queue")
 assert(#picker.model:GetMusicList("mw-music-queue") == 0, "reproducir con el icono nativo no añade otra copia")
 picker.selected = data.list[1]
-picker.view.widget.searchEdit.text = "/queue add"
-picker.view:OnSearchMusic()
+picker:OnClickLeftItem(3)
+picker:OnClickLeftItem("mw-music-queue-actions")
+assert(modal.title == "Opciones de cola" and modal.buttons[1] == "Añadir selección")
+modal.actions[1]()
+modal.actions[2]()
 assert(#picker.model:GetMusicList("mw-music-queue") == 1, "la cola admite añadir una pista seleccionada")
 picker:SetPlayingMusic(data.list[1], 1)
 assert(#picker.model:GetMusicList("mw-music-queue") == 0, "al reproducir una pista sale de la cola")
@@ -441,10 +469,15 @@ picker.selected = personal[2]
 command("/queue add")
 command("/queue")
 assert(#picker.model:GetMusicList("mw-music-queue") == 1)
-command("/queue remove")
+picker:OnClickLeftItem("mw-music-queue-actions")
+assert(modal.buttons[1] == "Quitar selección")
+modal.actions[1]()
 assert(#picker.model:GetMusicList("mw-music-queue") == 0)
 command("/queue add")
-command("/queue clear")
+picker:OnClickLeftItem("mw-music-queue-actions")
+modal.actions[2]()
+assert(#picker.model:GetMusicList("mw-music-queue") == 1, "vaciar la cola requiere confirmación")
+modal.actions[1]()
 assert(#picker.model:GetMusicList("mw-music-queue") == 0)
 command("/queue add")
 local localTime = os.time()
@@ -460,7 +493,7 @@ localTime = localTime + 310
 tick()
 assert(#analytics == 0, "las analíticas están desactivadas por defecto")
 language = "esn"
-command("/privacy")
+picker:OnClickLeftItem("mw-music-privacy")
 modal.actions[1]()
 command("/queue")
 command("/library")
@@ -494,6 +527,7 @@ script()
 queue[1][2]()
 tick(); tick(); tick()
 club:OpenMusicPlayer()
+assert(hasMenuEntry("mw-music-help") and not hasMenuEntry("mw-music-get-key"), "el modo local no pide vincular")
 command("/library one")
 picker:SetPlayingMusic(picker.model:GetMusicList("mw-music-library")[1], 1)
 tick()
