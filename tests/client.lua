@@ -164,16 +164,34 @@ local scheduler = {
 local ui = {}
 function ui:GetCtrl(kind) if kind == "MiniClubPlayer" then return club end; return picker end
 function ui:CloseUI() picker:Reset(); picker.model, picker.view = nil, nil; picker = nil end
-function ui:IsShown() return picker and picker.shown or false end
-function ui:ShowUI() picker.shown = true; picker:Refresh() end
+function ui:IsShown(kind)
+    if kind == "MiniClubPlayerAutoGen" then return club and club.shown or false end
+    return picker and picker.shown or false
+end
+function ui:ShowUI(kind)
+    if kind == "MiniClubPlayerAutoGen" then
+        assert(club and not club.shown)
+        club.shown = true
+        menuTrack = nil
+    else
+        picker.shown = true
+        picker:Refresh()
+    end
+end
 function ui:OpenUI(kind, package, controller)
     assert(package == "miniui/miniworld/QQMusicPlayer")
     if kind == "QQMusicPlayer" then
         assert(controller == "MiniClubPlayerAutoGen")
         assert(not club)
         club, opened = {
+            shown = true,
             model = {PLAYSTATE = {PLAY = 1, STOP = 2, PAUSE = 3}},
             view = {
+                widgets = {m_buoy = {
+                    shown = true,
+                    isVisible = function(self) return self.shown end,
+                    setVisible = function(self, value) self.shown = value end,
+                }},
                 refreshPlayStateView = function(_, track, mode) if mode == 1 then menuTrack = track end end,
                 RefreshRecord = function(_, path) menuCover = path end,
             },
@@ -281,8 +299,9 @@ assert(picker and picker ~= previous, "detecta que el selector desapareció sin 
 later = later + 5
 previous = picker
 picker.shown = false
+club.shown = false
 tick()
-assert(picker == previous and picker.shown, "restaura el selector que el juego ocultó")
+assert(picker == previous and picker.shown and club.shown, "restaura el botón y el selector que el juego ocultó")
 previous = picker
 ui:CloseUI()
 scene, club = nil, nil
@@ -298,8 +317,23 @@ picker:OnClose()
 assert(picker, "tocar el fondo no cierra el selector")
 listeners[picker.view.widget.bouttonClose].callback()
 assert(not picker and stopped == 0, "cerrar el selector no reinicia el audio")
+local hiddenClub = club
+club.shown = false
+club.view.widgets.m_buoy.shown = false
+tick()
+assert(club == hiddenClub and club.shown and club.view.widgets.m_buoy.shown and not picker,
+    "recupera el reproductor existente y su botón sin abrir el selector cerrado")
+assert(menuTrack == data.list[1] and played == 1, "restaura la pista del menú sin volver a reproducirla")
+club.view.widgets.m_buoy.shown = false
+tick()
+assert(club.view.widgets.m_buoy.shown and not picker, "recupera el acceso flotante aunque el controlador ya esté visible")
 later = later + 5
-scene, club = {}, nil
+local roomVisible = false
+scene = {isVisible = function() return roomVisible end}
+club = nil
+tick(); tick(); tick()
+assert(opened == 2 and not club, "no restaura el panel mientras la escena nueva esté oculta")
+roomVisible = true
 tick(); tick(); tick()
 assert(opened == 3 and not picker, "respeta el cierre manual al cambiar de mapa")
 club:OpenMusicPlayer()

@@ -739,6 +739,7 @@ local function attachPicker(ctrl, ui)
 
     local function closePicker()
         state.pickerWanted = false
+        state.nextOpen = nil
         if ctrl.model then ctrl.model:SetIsCloseUI(true) end
         native(ui, "CloseUI", PICKER)
     end
@@ -904,10 +905,13 @@ local function attachPicker(ctrl, ui)
     model:AddDetailMusicList(state.history)
 end
 
-local function pickerReady(ui, ctrl)
-    if not visible(ctrl) or ui:GetCtrl("QQMusicTrigger") ~= ctrl then return false end
-    local ok, shown = native(ui, "IsShown", PICKER)
+local function uiShown(ui, name)
+    local ok, shown = native(ui, "IsShown", name)
     return not ok or shown == true
+end
+
+local function pickerReady(ui, ctrl)
+    return visible(ctrl) and ui:GetCtrl("QQMusicTrigger") == ctrl and uiShown(ui, PICKER)
 end
 
 local function openPicker(ui)
@@ -959,6 +963,7 @@ local function refreshScene()
         state.root, state.roomStable = root, 0
         -- MiniUISceneMgr removes the UI during a scene change.
         state.club, state.picker = nil, nil
+        state.nextOpen, state.nextPickerOpen = nil, nil
         return
     end
     if not root then return end
@@ -969,19 +974,28 @@ local function refreshScene()
     local ui = instance("MiniUIManager")
     if not ui or type(ui.GetCtrl) ~= "function" then return end
     local club = ui:GetCtrl("MiniClubPlayer")
-    if not club then
-        if state.club then
-            state.club, state.picker = nil, nil
-        end
+    if not club or not uiShown(ui, CLUB) then
+        state.club = nil
         if os.time() >= (state.nextOpen or 0) then
             state.nextOpen = os.time() + 4
-            ui:OpenUI("QQMusicPlayer", PACKAGE, CLUB)
+            if club then
+                -- El controlador puede seguir registrado aunque el juego oculte la interfaz.
+                native(ui, "ShowUI", CLUB)
+            else
+                native(ui, "OpenUI", "QQMusicPlayer", PACKAGE, CLUB)
+            end
             club = ui:GetCtrl("MiniClubPlayer")
+            state.menuClub = nil
         end
     end
-    if not club then return end
+    if not club or not uiShown(ui, CLUB) then return end
     state.club = club
     attachClub(ui, club)
+    if not state.pickerWanted and club.view and club.view.widgets then
+        local button = club.view.widgets.m_buoy
+        local ok, shown = native(button, "isVisible")
+        if ok and not shown then native(button, "setVisible", true) end
+    end
     if state.pickerWanted and not pickerReady(ui, state.picker) then
         state.picker = nil
         if os.time() >= (state.nextPickerOpen or 0) then

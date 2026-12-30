@@ -3,6 +3,7 @@
 ## 0.2.0 · Client hotfix
 
 - Pause and resume work from both player controls. A pause requested while the track is loading is applied when the native player is ready.
+- The floating player button returns when Mini World hides the existing player window. Closing the track selector keeps it closed and restores the floating button.
 
 ## 0.2.0
 

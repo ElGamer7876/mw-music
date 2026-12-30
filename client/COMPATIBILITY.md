@@ -13,7 +13,7 @@ MW Music runs in a Lua environment that exposes the Mini World client classes be
 | Creator links | `MINIUIMessageBox:ShowMessageBox` displays the credit and the HTTPS addresses. A documented loader URL opener can be supplied as `open_url`. |
 | Now playing | `MiniClubPlayerView:refreshPlayStateView(info, state, PLAYSTATE)` and `RefreshRecord(filePath)` render the menu's track, play state and cover. |
 
-Mini World removes its UI on scene change. MW Music waits for a stable scene, restores the panel and opens a new selector if the player had it open. It also restores a selector hidden or removed in the same scene. Tapping outside the player leaves it open when the native close button is available. The close button clears the request to reopen it. Playback state is kept while the same native player is available.
+Mini World removes its UI on scene change. MW Music waits for a stable, visible scene, restores the floating player button and opens a new selector if the player had it open. It also restores a player window or selector hidden in the same scene. Tapping outside the selector leaves it open when the native close button is available. The close button returns to the floating player button. Playback state is kept while the same native player is available.
 
 The history files contain track metadata and provider IDs. The client fetches a fresh audio URL when a saved track is selected. Played tracks enter history after the native player reports readiness.
 
