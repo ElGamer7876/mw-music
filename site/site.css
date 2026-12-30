@@ -43,6 +43,7 @@ h1 em { font-style: normal; color: var(--amber); }
 .primary:hover { background: #ffd292; }
 .notice { max-width: 45ch; color: var(--muted); font-size: .94rem; }
 .notice strong { color: #f6ecdb; }
+.installer-notice { border-inline-start: 2px solid var(--amber); padding-inline-start: .7rem; margin-block-end: .8rem; }
 
 .deck { isolation: isolate; position: relative; display: grid; place-items: center; width: 100%; max-width: 25rem; aspect-ratio: 1; border: 1px solid #69523a; border-radius: 5%; overflow: hidden; background: radial-gradient(ellipse at 24% 4%, #493521, #241e17 75%); box-shadow: 0 1.1rem 2rem #0e0b0870, inset 0 0 0 .36rem #1716148c; }
 .record { display: grid; place-items: center; width: 80%; aspect-ratio: 1; margin-right: 8%; border-radius: 50%; border: 1px solid #665037; background: conic-gradient(from 42deg, #e39d4340, transparent 15%, transparent 52%, #ecaa5669 64%, transparent 83%), repeating-radial-gradient(circle, #181617 0 2px, #2c2621 3px, #181617 4px 6px); box-shadow: 0 .4rem 1.1rem #0b0807; }

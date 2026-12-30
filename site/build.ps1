@@ -70,12 +70,15 @@ try {
 
 $primaryDownload = '<a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>'
 $clientSetup = '<li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime.</p></li>'
+$installerNoticeHidden = ' hidden'
 if ($InnoCompiler) {
     & (Join-Path $PSScriptRoot '../client/windows/build.ps1') -InnoCompiler $InnoCompiler `
         -LuaFile (Join-Path $downloads 'MWMusic.lua') -Version $version -OutputDirectory $assets
-    $primaryDownload = '<a class="button primary" href="/site-assets/MWMusic-Setup.exe" download>Download for Windows (.exe) <span aria-hidden="true">↓</span></a>'
+    $primaryDownload = '<a class="button primary" href="/site-assets/MWMusic-Setup.exe" download aria-describedby="installer-notice">Download for Windows (.exe) <span aria-hidden="true">↓</span></a>'
     $clientSetup = '<li><h3>Install or load the Lua file</h3><p>Run the Windows setup and choose your Mini World data folder. If your loader supports automatic startup, choose its startup folder. For manual setup, <a href="/downloads/MWMusic.lua" download>download the Lua file</a>.</p></li>'
+    $installerNoticeHidden = ''
 }
 $page = $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator)
 $page = $page.Replace('__RELEASE_VERSION__', $version).Replace('__PRIMARY_DOWNLOAD__', $primaryDownload)
+$page = $page.Replace('__INSTALLER_NOTICE_HIDDEN__', $installerNoticeHidden)
 [IO.File]::WriteAllText((Join-Path $output 'index.html'), $page.Replace('__CLIENT_SETUP__', $clientSetup), $encoding)
