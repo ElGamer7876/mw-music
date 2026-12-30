@@ -33,6 +33,7 @@ foreach ($name in @('mw-icon.png', 'space-grotesk.woff2', 'OFL-space-grotesk.txt
     Copy-Item -LiteralPath (Join-Path $pairAssets $name) -Destination $assets
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.css'), (Join-Path $PSScriptRoot 'site.js') -Destination $assets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../client/import-music.ps1') -Destination $assets
 
 $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index.html'))
 $manifest = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../backend/Cargo.toml'))

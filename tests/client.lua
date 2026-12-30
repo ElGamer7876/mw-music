@@ -63,7 +63,8 @@ MiniHttp = {
 JSON = {
     encode = function(_, value)
         if value.tracks then
-            assert(value.version == 1 and value.tracks[1].source_id == "1")
+            local first = value.tracks[1]
+            assert(value.version == 1 and (first.source_id == "1" or first.provider == "local"))
             assert(not value.tracks[1].audio and not value.tracks[1].download and not value.token)
             local key = "history-" .. value.generation
             recordings[key] = value
@@ -392,4 +393,63 @@ assert(triggerResume == 1 and manager.m_CurState == 1 and picker.model.playing, 
 manager.isPlaying = false
 club:M_playerButtonPlayClick()
 assert(triggerOpen == 1 and triggerPause == 3 and not picker.model.playing, "la pausa funciona con el estado del gestor desincronizado")
-print("OK Lua simulado: canje, pausa, reanudación, créditos, recomendaciones, restauración e historial")
+local firstId, nextId = string.rep("a", 64), string.rep("b", 64)
+local base = "data/http/mw_music/local/"
+local firstPath, nextPath = base .. firstId .. ".mp3", base .. nextId .. ".mp3"
+files[base .. "library.json"] = "local-library"
+files[firstPath], files[nextPath] = "fixture", "fixture"
+responses["local-library"] = {version = 1, tracks = {
+    {provider = "local", source_id = firstId, title = "Personal One", artist = "Private Artist", duration = 10},
+    {provider = "local", source_id = nextId, title = "Personal Two", duration = 20},
+    {provider = "local", source_id = "../other", title = "Invalid", duration = 5},
+}}
+local playedPath
+manager.PlayMusicOperate = function(_, path, mode)
+    assert(mode == 1 and files[path], "usa la biblioteca en modo de archivo local")
+    playedPath = path
+end
+local previousRequest = lastGet
+local function command(text)
+    picker.view.widget.searchEdit.text = text
+    picker.view:OnSearchMusic()
+end
+command("/library two")
+assert(#picker.model:GetMusicList("mw-music-library") == 1)
+picker:SearchMusic("one")
+assert(picker.model:GetMusicList("mw-music-library")[1].mwKey == "local:" .. firstId and lastGet == previousRequest)
+command("/library")
+local personal = picker.model:GetMusicList("mw-music-library")
+assert(#personal == 2 and personal[1].mwKey == "local:" .. firstId)
+picker.selected = personal[2]
+command("/queue add")
+command("/queue")
+assert(#picker.model:GetMusicList("mw-music-queue") == 1)
+command("/queue remove")
+assert(#picker.model:GetMusicList("mw-music-queue") == 0)
+command("/queue add")
+command("/queue clear")
+assert(#picker.model:GetMusicList("mw-music-queue") == 0)
+command("/queue add")
+local localTime = os.time()
+os.time = function() return localTime end
+picker:SetPlayingMusic(personal[1], 1)
+tick()
+assert(playedPath == firstPath and picker.model.playing)
+localTime = localTime + 11
+tick()
+assert(playedPath == nextPath and files[firstPath] and lastGet == previousRequest,
+    "la pista local siguiente reproduce sin HTTP y no se borra el archivo original")
+os.time = savedTime
+listeners[picker.view.widget.bouttonClose].callback()
+rawset(_G, "__mwMusicPrivateClient", nil)
+MWMusicConfig = {api_url = ""}
+queue, tick, club = {}, nil, nil
+script()
+queue[1][2]()
+tick(); tick(); tick()
+club:OpenMusicPlayer()
+command("/library one")
+picker:SetPlayingMusic(picker.model:GetMusicList("mw-music-library")[1], 1)
+tick()
+assert(playedPath == firstPath and lastGet == previousRequest, "el cliente arranca sin configurar el VPS")
+print("OK Lua simulado: reproducción local, cola personal, pausa, canje, recuperación e historial")

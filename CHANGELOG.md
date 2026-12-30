@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 · Personal library
+
+- Import MP3s, search the local library and play without a pairing key. Edit the personal queue from the selector.
+
 ## 0.2.0 · Client hotfix
 
 - Pause and resume work from both player controls. A pause requested while the track is loading is applied when the native player is ready.

@@ -93,6 +93,18 @@ Load `client/MWMusic.local.lua` with the normal script loader of a compatible Mi
 
 Use `/about` to open the credit dialog. The client keeps its recent tracks on disk and requests a fresh stream link when you play one again. [Runtime details](client/COMPATIBILITY.md).
 
+### Play local MP3s
+
+The importer copies MP3 files from the folder you choose into your Mini World runtime's `data/http/mw_music/local` directory. Point `-GameDataDirectory` at the existing `data` directory used by your Lua runtime. The importer reads the selected folder and skips duplicate files.
+
+```powershell
+pwsh -NoProfile -File client/import-music.ps1 -MusicDirectory 'C:\Music' -GameDataDirectory 'C:\path\to\MiniWorld\data'
+```
+
+Open **Local library** or enter `/library` in the search box. Search by title in that tab or enter `/library name` from another tab. Use `/queue add` and `/queue remove` with a selected track, or `/queue clear` to empty your personal queue. Local tracks can play before linking to the server. For a local-only client, leave `api_url` blank. Known track durations support automatic advance. You can also use Next when a file has no duration metadata.
+
+The client keeps local filenames and listening history on your device. Local playback and the personal queue work independently of the map room script.
+
 ## Download site
 
 Build the static home page with the HTTPS origin of your API and its pairing portal. The build puts the same origin into the downloadable Lua client.

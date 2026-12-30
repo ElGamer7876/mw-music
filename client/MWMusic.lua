@@ -1,21 +1,27 @@
 -- The runner loads the user's configuration before this script.
 local config = rawget(_G, "MWMusicConfig")
-local origin = type(config) == "table" and config.api_url
+if type(config) ~= "table" then config = {} end
+local origin = config.api_url
 local API = type(origin) == "string" and origin:match("^(https://[^/%s?#@]+)/*$")
-if not API then
+if not API and origin ~= nil and origin ~= "" then
     print("[MW Music] Set api_url to your server's HTTPS origin in the client configuration.")
     return
 end
+local ONLINE_PROMPT = API and ("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+    or "El catálogo en línea requiere configurar api_url. Puedes abrir /library para escuchar tus archivos."
 local AUTHOR = type(config.author) == "string" and config.author:match("^%s*(.-)%s*$")
 local CLUB = "MiniClubPlayerAutoGen"
 local PICKER = "QQMusicTriggerAutoGen"
 local PACKAGE = "miniui/miniworld/QQMusicPlayer"
 local KEY = "__mwMusicPrivateClient"
 local STORAGE = "data/http/mw_music/"
+local LOCAL_STORAGE = STORAGE .. "local/"
 local HISTORY_LIMIT = 20
+local LOCAL_LIMIT = 300
 local PROVIDERS = {jamendo = true, audius = true, archive = true, navidrome = true, azuracast = true}
 local ABOUT = "mw-music-about"
 local QUEUE = "mw-music-queue"
+local LIBRARY = "mw-music-library"
 local CLIENT_PROTOCOL = 2
 local CREDITS = {
     en = {"About", "Created by", "Close"},
@@ -25,11 +31,11 @@ local CREDITS = {
     rus = {"О программе", "Создано", "Закрыть"},
 }
 local MENU_TEXT = {
-    en = {"Queue", "Website", "Links", "Bio", "Discord"},
-    esn = {"Cola", "Página", "Enlaces", "Bio", "Discord"},
-    vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord"},
-    ptb = {"Fila", "Site", "Links", "Bio", "Discord"},
-    rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord"},
+    en = {"Queue", "Website", "Links", "Bio", "Discord", "Local library"},
+    esn = {"Cola", "Página", "Enlaces", "Bio", "Discord", "Biblioteca local"},
+    vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord", "Nhạc cục bộ"},
+    ptb = {"Fila", "Site", "Links", "Bio", "Discord", "Biblioteca local"},
+    rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord", "Локальная музыка"},
 }
 
 if rawget(_G, KEY) then return end
@@ -77,6 +83,7 @@ local function https(url)
 end
 
 local function request(path, payload, callback)
+    if not API then callback(nil, ONLINE_PROMPT); return end
     if not MiniHttp or not JSON or type(JSON.decode) ~= "function" then
         callback(nil, "El transporte nativo o JSON no están disponibles.")
         return
@@ -123,7 +130,7 @@ local function catalog(path, arguments, callback)
     local token = state.token
     if not token or state.expires <= os.time() then
         state.token = nil
-        callback(nil, "Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+        callback(nil, ONLINE_PROMPT)
         return
     end
     request(path .. "?" .. arguments .. "token=" .. encode(token), nil, function(data, error, status)
@@ -140,6 +147,7 @@ local function catalog(path, arguments, callback)
 end
 
 local function pair(code)
+    if not API then note(ONLINE_PROMPT); return end
     if type(code) ~= "string" or #code ~= 48 or not code:match("^%x+$") then
         note("Genera un código de un solo uso en " .. API .. ".")
         return
@@ -169,10 +177,21 @@ local function pair(code)
     end)
 end
 
+local function localPath(id)
+    if type(id) == "string" and #id == 64 and id:match("^[0-9a-f]+$") then
+        return LOCAL_STORAGE .. id .. ".mp3"
+    end
+end
+
 local function song(track, expiration, stored)
-    if type(track) ~= "table" or not PROVIDERS[track.provider] or type(track.source_id) ~= "string"
+    if type(track) ~= "table" or type(track.source_id) ~= "string"
         or track.source_id == "" or #track.source_id > 420 or type(track.title) ~= "string"
-        or track.title == "" or (not stored and not https(track.audio)) then return end
+        or track.title == "" then return end
+    if track.provider == "local" then
+        if not stored or not localPath(track.source_id) then return end
+    elseif not PROVIDERS[track.provider] or (not stored and not https(track.audio)) then
+        return
+    end
     local key = track.provider .. ":" .. track.source_id
     local id = state.ids[key]
     if not id then
@@ -191,6 +210,27 @@ local function song(track, expiration, stored)
         mwDownload = not stored and https(track.download) and track.download or nil,
         mwLicense = not stored and track.license or nil,
     }
+end
+
+local function localLibrary(filter)
+    local tracks, seen = {}, {}
+    if not JSON or type(JSON.decode) ~= "function" or type(gFunc_readTxtFile) ~= "function" then return tracks end
+    local ok, raw = pcall(gFunc_readTxtFile, LOCAL_STORAGE .. "library.json")
+    if not ok or type(raw) ~= "string" or #raw == 0 or #raw > 262144 then return tracks end
+    local decoded, data = pcall(JSON.decode, JSON, raw)
+    if not decoded or type(data) ~= "table" or data.version ~= 1 or type(data.tracks) ~= "table" then return tracks end
+    local query = string.lower(filter or "")
+    for i = 1, math.min(#data.tracks, LOCAL_LIMIT) do
+        local entry = data.tracks[i]
+        if type(entry) == "table" and entry.provider == "local" then
+            local track = song(entry, nil, true)
+            if track and not seen[track.mwKey] and string.lower(track.song_name):find(query, 1, true) then
+                seen[track.mwKey] = true
+                tracks[#tracks + 1] = track
+            end
+        end
+    end
+    return tracks
 end
 
 local function list(data)
@@ -457,11 +497,10 @@ local function setTrack(ctrl, track, index, position)
         updatePlayer(state.picker, true)
         note(error)
     end
-    local function open(url, localFile)
+    local function open(url, mode, temporaryFile)
         if state.play ~= play then return end
         local player, engine, readiness = availablePlayer()
         local ok, result
-        local mode = localFile and 1 or 0
         if engine == "native" then
             ok, result = native(player, "PlayMusicOperate", url, mode, math.floor(play.position))
         elseif player then
@@ -475,12 +514,12 @@ local function setTrack(ctrl, track, index, position)
             ok, result = native(player, "PlayMusicOperate", url, mode, state.volume, false)
         end
         if not ok or result == false then
-            discard(localFile)
+            discard(temporaryFile)
             failed("El reproductor nativo no pudo abrir el audio.")
             return
         end
         play.player, play.engine, play.readiness, play.opened = player, engine, readiness, os.time()
-        play.native, play.file = engine == "native", localFile
+        play.native, play.isLocal, play.file = engine == "native", mode == 1, temporaryFile
         volume(state.volume)
     end
     local function playResource(resource)
@@ -490,7 +529,7 @@ local function setTrack(ctrl, track, index, position)
         local canStore, exists = pcall(storage)
         if not resource.mwDownload or type(downloader) ~= "function" or not canStore or not exists
             or type(gFunc_renameStdioPath) ~= "function" or type(gFunc_isStdioFileExist) ~= "function" then
-            open(resource.song_play_url)
+            open(resource.song_play_url, 0)
             return
         end
         -- Reutiliza la ruta local comprobada en v4 solo cuando el catálogo permite descargar.
@@ -498,14 +537,14 @@ local function setTrack(ctrl, track, index, position)
         local path = STORAGE .. "track-" .. state.epoch .. "-" .. state.downloadNumber .. ".mp3"
         local temporary, done = path .. ".tmp", false
         local function fallback()
-            if state.play == play then open(resource.song_play_url) end
+            if state.play == play then open(resource.song_play_url, 0) end
         end
         local ok = pcall(downloader, resource.mwDownload, temporary, nil, function(_, result)
             if done or state.play ~= play then discard(temporary); return end
             done = true
             if result == 0 and gFunc_isStdioFileExist(temporary) then
                 gFunc_renameStdioPath(temporary, path)
-                if gFunc_isStdioFileExist(path) then open(path, path); return end
+                if gFunc_isStdioFileExist(path) then open(path, 1, path); return end
             end
             discard(temporary)
             fallback()
@@ -517,7 +556,14 @@ local function setTrack(ctrl, track, index, position)
             fallback()
         end)
     end
-    if not https(track.song_play_url) or track.mwProvider == "navidrome" or track.mwProvider == "audius"
+    if track.mwProvider == "local" then
+        local path = localPath(track.mwSourceId)
+        if path and type(gFunc_isStdioFileExist) == "function" and gFunc_isStdioFileExist(path) then
+            open(path, 1)
+        else
+            failed("El MP3 ya no está en tu biblioteca local.")
+        end
+    elseif not https(track.song_play_url) or track.mwProvider == "navidrome" or track.mwProvider == "audius"
         or track.mwProvider == "azuracast" then
         local query = "provider=" .. encode(track.mwProvider) .. "&id=" .. encode(track.mwSourceId) .. "&"
         catalog("/v1/track", query, function(data, error)
@@ -534,10 +580,12 @@ local function rankRecommendations(primary, related)
     local artists, providers, played, found, ranked = {}, {}, {}, {}, {}
     for i = 1, math.min(12, #state.history) do
         local recent = state.history[i]
-        local artist = string.lower(recent.singer_name or "")
-        if artist ~= "" and not artists[artist] then artists[artist] = (13 - i) * 4 end
-        providers[recent.mwProvider] = (providers[recent.mwProvider] or 0) + 1
-        played[recent.mwKey] = true
+        if PROVIDERS[recent.mwProvider] then
+            local artist = string.lower(recent.singer_name or "")
+            if artist ~= "" and not artists[artist] then artists[artist] = (13 - i) * 4 end
+            providers[recent.mwProvider] = (providers[recent.mwProvider] or 0) + 1
+            played[recent.mwKey] = true
+        end
     end
     for _, tracks in ipairs({primary, related}) do
         for _, track in ipairs(tracks) do
@@ -596,15 +644,16 @@ local function recommendations(ctrl)
             feed.tracks = rankRecommendations(primary, related)
             show(state.picker, feed.tracks)
         end
-        local recent = state.history[1]
-        local artist = recent and recent.singer_name
-        if artist and artist ~= "" and #artist <= 160 then
-            catalog("/v1/search", "provider=" .. encode(recent.mwProvider) .. "&q=" .. encode(artist) .. "&", function(result)
-                finish(result and list(result) or {})
-            end)
-        else
-            finish({})
+        for _, recent in ipairs(state.history) do
+            local artist = recent.singer_name
+            if PROVIDERS[recent.mwProvider] and artist and artist ~= "" and #artist <= 160 then
+                catalog("/v1/search", "provider=" .. encode(recent.mwProvider) .. "&q=" .. encode(artist) .. "&", function(result)
+                    finish(result and list(result) or {})
+                end)
+                return
+            end
         end
+        finish({})
     end)
 end
 
@@ -621,19 +670,24 @@ local function nextRecommendation(ctrl, sequence, start)
 end
 
 local function playQueue(ctrl)
-    local track = table.remove(state.queue, 1)
-    if not track then return false end
-    setTrack(ctrl, track, 1)
-    if visible(ctrl) then ctrl:RefreshMusicList() end
-    return true
+    local online = state.token and state.expires > os.time()
+    for i, track in ipairs(state.queue) do
+        if online or track.mwProvider == "local" then
+            table.remove(state.queue, i)
+            setTrack(ctrl, track, 1)
+            if visible(ctrl) then ctrl:RefreshMusicList() end
+            return true
+        end
+    end
+    return false
 end
 
 local function advance(ctrl)
+    if playQueue(ctrl) then return end
     if not state.token or state.expires <= os.time() then
-        note("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+        note(state.play and state.play.track.mwProvider == "local" and "No hay otra pista local en la cola." or ONLINE_PROMPT)
         return
     end
-    if playQueue(ctrl) then return end
     local play = state.play
     if play and play.sequence and nextRecommendation(ctrl, play.sequence, play.sequenceIndex + 1) then return end
     local feed = state.recommendations
@@ -765,16 +819,18 @@ local function attachPicker(ctrl, ui)
         local entries = {}
         for _, item in ipairs(ctrl.define.leftInfos) do entries[#entries + 1] = item end
         local credits, menu = language()
+        entries[#entries + 1] = {title = menu[6], type = LIBRARY}
         entries[#entries + 1] = {title = menu[1], type = QUEUE}
         entries[#entries + 1] = {title = credits[1], type = ABOUT}
         ctrl.define.leftInfos = entries
     end
     function ctrl:OnClickLeftItem(kind)
         if kind == ABOUT then about(self); return end
-        if kind == QUEUE then
-            model:SetMusicList(QUEUE, state.queue)
-            model:AddDetailMusicList(state.queue)
-            model:SetListType(QUEUE)
+        if kind == QUEUE or kind == LIBRARY then
+            local tracks = kind == QUEUE and state.queue or localLibrary(self.mwLocalFilter)
+            model:SetMusicList(kind, tracks)
+            model:AddDetailMusicList(tracks)
+            model:SetListType(kind)
             self:RefreshMusicList()
             return
         end
@@ -805,6 +861,11 @@ local function attachPicker(ctrl, ui)
     function ctrl:RequestRecommendList() recommendations(self) end
     function ctrl:SearchMusic(text)
         if not visible(self) then return end
+        if model:GetListType() == LIBRARY then
+            self.mwLocalFilter = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+            self:OnClickLeftItem(LIBRARY)
+            return
+        end
         if text == nil or text == "" then
             if inheritedSearchMusic then inheritedSearchMusic(self, nil) end
             return
@@ -828,6 +889,15 @@ local function attachPicker(ctrl, ui)
         local input = self.widget.searchEdit
         local text = input and input:getText()
         local code = type(text) == "string" and text:match("^%s*/mw%s+(%S+)%s*$")
+        local localFilter = type(text) == "string" and text:match("^%s*/library%s+(.-)%s*$")
+        if type(text) == "string" and text:match("^%s*/library%s*$") then localFilter = "" end
+        if localFilter then
+            input:setText("")
+            ctrl.mwLocalFilter = localFilter
+            ctrl:OnClickLeftItem(LIBRARY)
+            ctrl:RefreshLeftList()
+            return
+        end
         if type(text) == "string" and text:match("^%s*/about%s*$") then
             input:setText("")
             about(ctrl)
@@ -839,11 +909,25 @@ local function attachPicker(ctrl, ui)
             ctrl:RefreshLeftList()
             return
         end
-        if type(text) == "string" and text:match("^%s*/queue%s+add%s*$") then
+        local queueAction = type(text) == "string" and text:match("^%s*/queue%s+(%a+)%s*$")
+        if queueAction == "add" or queueAction == "remove" or queueAction == "clear" then
             input:setText("")
-            local selected = ctrl:GetSelectMusic()
-            if selected and selected.mwKey then ctrl:OnAddMusic(selected.song_id)
-            else note("Selecciona una pista para añadirla a la cola.") end
+            if queueAction == "clear" then
+                for i = #state.queue, 1, -1 do state.queue[i] = nil end
+                ctrl:RefreshMusicList()
+            else
+                local selected = ctrl:GetSelectMusic()
+                if not selected or not selected.mwKey then
+                    note("Selecciona una pista.")
+                elseif queueAction == "add" then
+                    ctrl:OnAddMusic(selected.song_id)
+                else
+                    for i, track in ipairs(state.queue) do
+                        if track.mwKey == selected.mwKey then table.remove(state.queue, i); break end
+                    end
+                    ctrl:RefreshMusicList()
+                end
+            end
             return
         end
         if code then
@@ -1047,16 +1131,16 @@ local function tick()
                 play.pauseRequested = nil
                 updatePlayer(state.picker, true)
                 if visible(state.picker) then state.picker:RefreshMusicList() end
-            elseif os.time() - play.opened >= (play.file and 12 or 25) then
+            elseif os.time() - play.opened >= (play.isLocal and 12 or 25) then
                 stop(play)
                 play.player, play.loading = nil, false
                 updatePlayer(state.picker, true)
-                note(play.file and "Mini World no pudo leer el archivo de audio local."
+                note(play.isLocal and "Mini World no pudo leer el archivo de audio local."
                     or "Mini World no recibió audio del proveedor a tiempo.")
             end
         elseif play.started and play.track.song_play_time > 0 and clock(play) >= play.track.song_play_time then
-            local continued = state.token and state.expires > os.time() and (playQueue(state.picker)
-                or (play.sequence and nextRecommendation(state.picker, play.sequence, play.sequenceIndex + 1)))
+            local continued = playQueue(state.picker) or (state.token and state.expires > os.time()
+                and play.sequence and nextRecommendation(state.picker, play.sequence, play.sequenceIndex + 1))
             if not continued then
                 stop(play)
                 play.position, play.started, play.player = 0, nil, nil
@@ -1097,7 +1181,7 @@ local function initialize()
     rawset(_G, "MWMusicConnect", pair)
     rawset(_G, "MWMusicVolume", volume)
     rawset(_G, "MWMusicAbout", function() about(state.picker) end)
-    note("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+    note(API and ONLINE_PROMPT or "Abre Biblioteca local o escribe /library para escuchar tus MP3.")
 end
 
 deferred(2, initialize)
