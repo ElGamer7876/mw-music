@@ -28,6 +28,13 @@ fn mac(key: &str, payload: &[u8]) -> HmacSha256 {
     mac
 }
 
+pub fn analytics_tag(key: &str, day: u64, uid: &str) -> String {
+    let hash = mac(key, format!("mw-music/analytics/{day}/{uid}").as_bytes())
+        .finalize()
+        .into_bytes();
+    hex::encode(&hash[..16])
+}
+
 pub fn valid_secret(secret: &str) -> bool {
     (32..=256).contains(&secret.len()) && secret.bytes().all(|b| b.is_ascii_graphic())
 }

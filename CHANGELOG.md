@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 · Installer and privacy
+
+- Install or uninstall the managed Lua file. The Windows installer detects existing data folders for Roaming profiles and Steam installations.
+- Optional analytics share feature counts, the game language and playback startup ranges. Sending a UID is a separate opt-in.
+
 ## 0.2.0 · Personal library
 
 - Import MP3s, search the local library and play without a pairing key. Edit the personal queue from the selector.

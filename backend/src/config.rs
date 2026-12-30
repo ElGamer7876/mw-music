@@ -6,7 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     env, io,
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use tokio::{fs, sync::Mutex};
 
@@ -47,6 +47,7 @@ pub struct Config {
     pub public_url: Url,
     pub site_url: Option<Url>,
     pub state_dir: PathBuf,
+    pub analytics_enabled: bool,
     pub session_secret: String,
     pub agent_secret: Option<String>,
     pub admin_secret: Option<String>,
@@ -199,6 +200,7 @@ impl Config {
             state_dir: value("MW_STATE_DIR")
                 .unwrap_or_else(|| "data".into())
                 .into(),
+            analytics_enabled: value("MW_ANALYTICS_ENABLED").as_deref() == Some("true"),
             session_secret,
             agent_secret,
             admin_secret,
@@ -400,30 +402,30 @@ impl Store {
         let result = update(&mut next)?;
         let bytes =
             serde_json::to_vec_pretty(&next).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if let Err(error) = self.save(&bytes) {
+        if let Err(error) = write_state_file(&self.path, &bytes) {
             eprintln!("No se pudo guardar la configuración ({:?})", error.kind());
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
         *current = next;
         Ok(result)
     }
+}
 
-    fn save(&self, bytes: &[u8]) -> io::Result<()> {
-        use std::io::Write;
-        let temporary = self.path.with_extension("tmp");
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(temporary, &self.path)
+pub(crate) fn write_state_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let temporary = path.with_extension("tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut file = options.open(&temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(temporary, path)
 }
 
 #[cfg(test)]

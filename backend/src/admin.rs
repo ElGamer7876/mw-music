@@ -66,6 +66,11 @@ fn authorize(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
 
 async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     authorize(&app, &headers)?;
+    let analytics = if let Some(store) = &app.analytics {
+        store.summary().await
+    } else {
+        Value::Null
+    };
     let settings = app.store.settings.lock().await;
     let observations = app.observations.lock().await;
     let providers = Provider::ALL.map(|provider| {
@@ -100,6 +105,7 @@ async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json<
     Ok(Json(json!({
         "providers": providers, "limits": settings.limits, "devices": devices,
         "errors": observations.errors.iter().rev().collect::<Vec<_>>(),
+        "analytics": analytics,
     })))
 }
 

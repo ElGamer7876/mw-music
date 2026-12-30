@@ -7,7 +7,8 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'Use PowerShell 7 or newer.' }
 $music = Get-Item -LiteralPath $MusicDirectory
 $data = Get-Item -LiteralPath $GameDataDirectory
-if (!$music.PSIsContainer -or !$data.PSIsContainer -or $data.Name -ine 'data') {
+if (!$music.PSIsContainer -or !$data.PSIsContainer -or ($data.Name -ine 'data' -and
+    !(Test-Path -LiteralPath (Join-Path $data.FullName 'http') -PathType Container))) {
     throw 'Choose an existing music folder and the data folder used by your Mini World runtime.'
 }
 $files = @(Get-ChildItem -LiteralPath $music.FullName -Filter '*.mp3' -File | Where-Object Length -gt 0 | Sort-Object Name)

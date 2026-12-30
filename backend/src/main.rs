@@ -1,4 +1,5 @@
 mod admin;
+mod analytics;
 mod auth;
 mod azuracast;
 mod config;
@@ -41,6 +42,7 @@ struct App {
     metadata: reqwest::Client,
     streaming: reqwest::Client,
     store: Store,
+    analytics: Option<analytics::Analytics>,
     quotas: auth::Quota,
     auth_quota: auth::Quota,
     public_pair_quota: auth::Quota,
@@ -174,6 +176,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/v1/navidrome/cover/{id}", get(media::cover))
         .route("/v1/azuracast/{id}", get(azuracast::stream))
         .merge(admin::routes())
+        .merge(analytics::routes())
         .merge(public_pair::routes())
         .merge(rooms::routes())
         .layer(DefaultBodyLimit::max(4096))
@@ -195,11 +198,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load()?;
     let bind = config.bind;
     let store = Store::open(config.state_dir.clone()).await?;
+    let analytics = if config.analytics_enabled {
+        match analytics::Analytics::open(config.state_dir.join("analytics.json")).await {
+            Ok(store) => Some(store),
+            Err(error) => {
+                eprintln!("Analytics unavailable ({:?})", error.kind());
+                None
+            }
+        }
+    } else {
+        None
+    };
     let app = Arc::new(App {
         config,
         metadata: http().timeout(Duration::from_secs(7)).build()?,
         streaming: http().read_timeout(Duration::from_secs(30)).build()?,
         store,
+        analytics,
         quotas: auth::Quota::default(),
         auth_quota: auth::Quota::default(),
         public_pair_quota: auth::Quota::default(),

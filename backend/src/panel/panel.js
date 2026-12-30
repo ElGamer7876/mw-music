@@ -76,10 +76,40 @@ function fila(valores, ...acciones) {
   return tr;
 }
 
+function cargarAnaliticas(datos) {
+  const seccion = elemento("analiticas");
+  if (!datos) { seccion.textContent = "Recepción desactivada."; return; }
+  const resumen = document.createElement("p");
+  resumen.textContent = "Últimos " + datos.days + " días. UID voluntarios contados hoy: " + datos.uids_today + ".";
+  const metricas = [
+    ["Funciones utilizadas", datos.features, {library: "Biblioteca local", online_search: "Búsqueda en línea", local_playback: "Reproducción local", online_playback: "Reproducción en línea", queue: "Cola personal", pause: "Pausa"}],
+    ["Tiempo de inicio", datos.startup, {under_two_seconds: "Menos de 2 s", under_five_seconds: "De 2 a 4 s", five_seconds_or_more: "5 s o más", failed: "Error"}],
+    ["Idioma de los informes", datos.languages, {en: "Inglés", esn: "Español", vie: "Vietnamita", ptb: "Portugués", rus: "Ruso", other: "Otro"}],
+  ];
+  seccion.replaceChildren(resumen);
+  for (const [titulo, conteo, nombres] of metricas) {
+    const encabezado = document.createElement("h3");
+    encabezado.textContent = titulo;
+    const lista = document.createElement("ul");
+    for (const [id, total] of Object.entries(conteo)) {
+      const fila = document.createElement("li");
+      fila.textContent = (nombres[id] || id) + " · " + total;
+      lista.append(fila);
+    }
+    if (!lista.children.length) {
+      const fila = document.createElement("li");
+      fila.textContent = "Sin informes.";
+      lista.append(fila);
+    }
+    seccion.append(encabezado, lista);
+  }
+}
+
 async function cargar() {
   const vigente = generacion;
   const datos = await solicitar("status");
   if (vigente !== generacion) return;
+  cargarAnaliticas(datos.analytics);
   elemento("proveedores").replaceChildren(...datos.providers.map((proveedor) => {
     if (proveedor.allowed === false) {
       return fila([proveedores[proveedor.id], "Deshabilitado en el servidor", "Sin comprobar"]);

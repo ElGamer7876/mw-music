@@ -27,12 +27,12 @@
       <div class="hero-content">
         <p class="eyebrow">Lua client for Mini World</p>
         <h1 id="hero-title">Play music<br><em>in Mini World.</em></h1>
-        <p class="lead">Find a track, play it in-game, and pick up where you left off from your recent tracks. Download the Lua client and use a one-time key to link it.</p>
+        <p class="lead">Play your own MP3s in Mini World or link the online catalog with a one-time key. Pick up where you left off from your recent tracks.</p>
         <div class="actions">
           <a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>
           <a class="button secondary" id="get-key" href="__PAIRING_URL__" aria-describedby="key-notice">Get key <span aria-hidden="true">↗</span></a>
         </div>
-        <p class="notice" id="key-notice">Get key opens the pairing portal. Each key expires after <strong>5 minutes</strong> and works once.</p>
+        <p class="notice" id="key-notice">Get key opens the online catalog pairing portal. Each key expires after <strong>5 minutes</strong> and works once.</p>
         <p class="notice" id="linked-notice" hidden role="status">Device linked. You can now search for music in Mini World.</p>
       </div>
       <div class="deck" aria-hidden="true">
@@ -45,14 +45,17 @@
       <h2 id="setup-title">Set up the player</h2>
       <ol class="setup-list">
         <li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime. The download is a script. You’ll need your own script loader.</p></li>
-        <li><h3>Generate a key</h3><p>Open <a href="__PAIRING_URL__">Get key</a> and select <strong>Generate code</strong>. Copy the full <code>/mw</code> command while the key is active.</p></li>
+        <li><h3>Link the online catalog</h3><p>Open <a href="__PAIRING_URL__">Get key</a> and select <strong>Generate code</strong>. Copy the full <code>/mw</code> command while the key is active.</p></li>
         <li><h3>Link it in-game</h3><p>Paste the command into the MW Music search box and submit it. Once linked, search by track or artist to start listening.</p></li>
       </ol>
+      <div class="actions"><a class="button secondary" href="/site-assets/MWMusic-Windows.zip" download>Windows installer</a></div>
+      <p>The installer can place the Lua file in the startup folder of a compatible loader that documents automatic script loading.</p>
     </section>
 
     <section class="section" id="local-music" aria-labelledby="local-title">
       <h2 id="local-title">Play your own MP3s</h2>
       <p>Import a folder of MP3s from your device, then open <strong>Local library</strong> in MW Music. Playback and the personal queue work without an access key.</p>
+      <p>Optional usage reports are off by default. Open <strong>Privacy</strong> in the player to review what can be shared. Sharing your UID takes a separate choice.</p>
       <div class="actions">
         <a class="button secondary" href="/site-assets/import-music.ps1" download>Download MP3 importer</a>
         <a class="button secondary" href="https://github.com/ElGamer7876/mw-music#play-local-mp3s">Local setup</a>

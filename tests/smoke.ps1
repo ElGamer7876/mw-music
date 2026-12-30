@@ -65,6 +65,7 @@ $null = New-Item -ItemType Directory -Path $stationDir -Force
 $env:MW_BIND = "127.0.0.1:$apiPort"
 $env:MW_PUBLIC_URL = $base
 $env:MW_SITE_URL = 'https://music.example.test'
+$env:MW_ANALYTICS_ENABLED = 'true'
 $env:MW_STATE_DIR = $stateDir
 $env:MW_PROVIDERS = ''
 $env:MW_PUBLIC_PROVIDERS = ''
@@ -91,6 +92,18 @@ try {
     $null = Call-Api /health 200
     $version = (Call-Api /v1/version 200).Content | ConvertFrom-Json
     Assert-Equal $version.client_protocol 2 'protocolo mínimo anunciado'
+    $null = Call-Api /v1/analytics 204 '' POST @{ language = 'esn'; features = @{ library = 2 } }
+    $metrics = @{ language = 'en'; startup = @{ under_two_seconds = 1 }; uid = '1234567890123' }
+    $null = Call-Api /v1/analytics 204 '' POST $metrics
+    $null = Call-Api /v1/analytics 204 '' POST $metrics
+    $null = Call-Api /v1/analytics 422 '' POST @{ language = 'en'; features = @{ library = 1 }; path = 'private' }
+    $null = Call-Api /v1/analytics 400 '' POST @{ language = 'en'; features = @{ library = 101 } }
+    $analytics = ((Call-Api /admin/api/status 200 $env:ADMIN_SECRET).Content | ConvertFrom-Json).analytics
+    Assert-Equal $analytics.languages.esn 1 'informes sin clave ni UID'
+    Assert-Equal $analytics.features.library 2 'conteo agregado de funciones'
+    Assert-Equal $analytics.startup.under_two_seconds 2 'tiempo de inicio por rangos'
+    Assert-Equal $analytics.uids_today 1 'cuenta una vez el UID voluntario'
+    if ((Get-Content -Raw -LiteralPath (Join-Path $stateDir 'analytics.json')).Contains($metrics.uid)) { throw 'Se almacenó el UID sin transformar.' }
     $snap = @{ revision = 1; players = 2; current = 90001; queue = @(90002) }
     $null = Call-Api /v1/rooms/fixture 401 '' PUT $snap
     $null = Call-Api /v1/rooms/fixture 204 $env:MW_ROOM_SECRET PUT $snap
@@ -245,7 +258,7 @@ try {
     }
     if (Test-Path -LiteralPath $stateDir) {
         Remove-Item -LiteralPath $fixtureTrack, $catalogFile, $stationDir, $mediaDir
-        foreach ($file in @('settings.json', 'settings.tmp')) {
+        foreach ($file in @('settings.json', 'settings.tmp', 'analytics.json', 'analytics.tmp')) {
             $path = Join-Path $stateDir $file
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
         }

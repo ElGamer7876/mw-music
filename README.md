@@ -77,6 +77,14 @@ Start with `docker compose --env-file .env -f deploy/compose.yaml -f deploy/comp
 
 ## Lua client setup
 
+### Windows installer
+
+Extract the Windows package from the download page and run `install-music.cmd` with PowerShell 7 installed. Pick the game data folder. The installer looks for Roaming profiles `miniworddata410` and `miniworddata999` and uses the Steam installation manifest, including Steam libraries on other drives. It only offers folders that exist.
+
+If an authorized Lua loader documents a startup scripts folder, enter that folder at the installer prompt. The loader can then load the installed file on launch. Press Enter to keep a persistent copy for manual loading. Choose **Uninstall** from the same installer and specify the same folders to remove the managed Lua file. Imported music, history and preferences stay in the data folder.
+
+### Manual setup
+
 Copy the client example and put your server's HTTPS origin in `api_url`. Set `author`, `site_url`, `bio_url`, and `discord_url` if you want a credit and links in About. Supply `open_url` only if your runtime provides a documented URL opener. Otherwise the client displays the address.
 
 ```powershell
@@ -104,6 +112,14 @@ pwsh -NoProfile -File client/import-music.ps1 -MusicDirectory 'C:\Music' -GameDa
 Open **Local library** or enter `/library` in the search box. Search by title in that tab or enter `/library name` from another tab. Use `/queue add` and `/queue remove` with a selected track, or `/queue clear` to empty your personal queue. Local tracks can play before linking to the server. For a local-only client, leave `api_url` blank. Known track durations support automatic advance. You can also use Next when a file has no duration metadata.
 
 The client keeps local filenames and listening history on your device. Local playback and the personal queue work independently of the map room script.
+
+### Optional analytics
+
+Open **Privacy** or enter `/privacy` in the player. Reports start off. If you enable them, the client may send counts of features used, the game language and playback startup ranges to the MW Music server configured in `api_url`. It sends batches at most once every five minutes. Local files, track names, paths and history stay on the device.
+
+Sharing your Mini World UID is a separate choice. The server counts distinct opted-in UIDs per day using a daily keyed tag. The raw UID is discarded after the report is processed. Turn off either choice from the same dialog. The client drops pending reports when consent changes or the Mini World account changes.
+
+For a self-hosted server, set `MW_ANALYTICS_ENABLED=true` to accept reports. The admin panel shows aggregate counts for the most recent 14 UTC days. Old daily buckets are pruned when opening or updating the analytics file. Reports are voluntary indicators of use. If you log request bodies at a reverse proxy, exclude `/v1/analytics`.
 
 ## Download site
 

@@ -68,3 +68,6 @@ try {
 } finally {
     Remove-Item -LiteralPath $config
 }
+
+$clientFolder = Join-Path $PSScriptRoot '../client'
+Compress-Archive -LiteralPath (Join-Path $downloads 'MWMusic.lua'), (Join-Path $clientFolder 'install-music.ps1'), (Join-Path $clientFolder 'install-music.cmd'), (Join-Path $clientFolder 'import-music.ps1') -DestinationPath (Join-Path $assets 'MWMusic-Windows.zip') -Force

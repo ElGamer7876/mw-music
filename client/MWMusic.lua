@@ -22,6 +22,7 @@ local PROVIDERS = {jamendo = true, audius = true, archive = true, navidrome = tr
 local ABOUT = "mw-music-about"
 local QUEUE = "mw-music-queue"
 local LIBRARY = "mw-music-library"
+local PRIVACY = "mw-music-privacy"
 local CLIENT_PROTOCOL = 2
 local CREDITS = {
     en = {"About", "Created by", "Close"},
@@ -31,11 +32,11 @@ local CREDITS = {
     rus = {"О программе", "Создано", "Закрыть"},
 }
 local MENU_TEXT = {
-    en = {"Queue", "Website", "Links", "Bio", "Discord", "Local library"},
-    esn = {"Cola", "Página", "Enlaces", "Bio", "Discord", "Biblioteca local"},
-    vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord", "Nhạc cục bộ"},
-    ptb = {"Fila", "Site", "Links", "Bio", "Discord", "Biblioteca local"},
-    rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord", "Локальная музыка"},
+    en = {"Queue", "Website", "Links", "Bio", "Discord", "Local library", "Privacy"},
+    esn = {"Cola", "Página", "Enlaces", "Bio", "Discord", "Biblioteca local", "Privacidad"},
+    vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord", "Nhạc cục bộ", "Quyền riêng tư"},
+    ptb = {"Fila", "Site", "Links", "Bio", "Discord", "Biblioteca local", "Privacidade"},
+    rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord", "Локальная музыка", "Приватность"},
 }
 
 if rawget(_G, KEY) then return end
@@ -97,6 +98,7 @@ local function request(path, payload, callback)
     local function complete(status, body)
         threadpool:work(function()
             if done then return end
+            if status == 204 and path == "/v1/analytics" then finish({}); return end
             if status ~= 200 or type(body) ~= "string" or #body > 1024 * 1024 then
                 finish(nil, "La solicitud al servidor devolvió HTTP " .. tostring(status) .. ".", status)
                 return
@@ -259,6 +261,80 @@ local function accountUid()
     if type(uid) == "string" and #uid <= 16 and uid:match("^[1-9]%d*$") then return uid end
 end
 
+local function gameLanguage()
+    if type(gFunc_getLanguage) == "function" then
+        local ok, locale = pcall(gFunc_getLanguage)
+        if ok and CREDITS[locale] then return locale end
+    end
+    return "other"
+end
+
+local function privacyFile()
+    return STORAGE .. "privacy-" .. (state.uid or "local") .. ".json"
+end
+
+local function clearMetrics()
+    state.metrics = {features = {}, startup = {}}
+    state.nextReport = os.time() + 300
+end
+
+local function readPrivacy()
+    state.privacy = {enabled = false, uid = false}
+    clearMetrics()
+    if not JSON or type(JSON.decode) ~= "function" or type(gFunc_readTxtFile) ~= "function" then return end
+    local ok, raw = pcall(gFunc_readTxtFile, privacyFile())
+    if not ok or type(raw) ~= "string" or #raw == 0 or #raw > 256 then return end
+    local decoded, saved = pcall(JSON.decode, JSON, raw)
+    if decoded and type(saved) == "table" and saved.version == 1 and saved.enabled == true then
+        state.privacy = {enabled = true, uid = state.uid ~= nil and saved.uid == true}
+    end
+end
+
+local function savePrivacy(enabled, withUid)
+    local choice = {version = 1, enabled = enabled, uid = enabled and withUid and state.uid ~= nil}
+    clearMetrics()
+    if not enabled then state.privacy.enabled = false end
+    if not choice.uid then state.privacy.uid = false end
+    local ok, written = pcall(function()
+        return storage() and gFunc_writeTxtFile(privacyFile(), JSON:encode(choice)) ~= false
+    end)
+    if not ok or not written then
+        if (not enabled or not choice.uid) and type(gFunc_deleteStdioFile) == "function" then
+            pcall(gFunc_deleteStdioFile, privacyFile())
+        end
+        note("No se pudo guardar la preferencia de privacidad.")
+        return
+    end
+    state.privacy = choice
+end
+
+local function countMetric(group, name)
+    if not API or not state.privacy or not state.privacy.enabled then return end
+    local totals = state.metrics[group]
+    totals[name] = math.min(100, (totals[name] or 0) + 1)
+end
+
+local function sendMetrics()
+    if not API or not state.privacy.enabled or os.time() < state.nextReport or accountUid() ~= state.uid then return end
+    local totals = state.metrics
+    clearMetrics()
+    if not next(totals.features) and not next(totals.startup) then return end
+    request("/v1/analytics", {
+        language = gameLanguage(), features = next(totals.features) and totals.features or nil,
+        startup = next(totals.startup) and totals.startup or nil,
+        uid = state.privacy.uid and state.uid or nil,
+    }, function() end)
+end
+
+local function measureStartup(play, failed)
+    if play.measured or play.privacy ~= state.privacy then return end
+    play.measured = true
+    local seconds = os.time() - play.requestedAt
+    local bucket = failed and "failed" or (seconds < 2 and "under_two_seconds"
+        or (seconds < 5 and "under_five_seconds" or "five_seconds_or_more"))
+    countMetric("startup", bucket)
+end
+
 local function historyFile(slot)
     local suffix = state.uid and (state.uid .. "-") or ""
     return STORAGE .. "history-" .. suffix .. slot .. ".json"
@@ -351,13 +427,29 @@ local function loadArt(track, paint)
 end
 
 local function language()
-    if type(gFunc_getLanguage) == "function" then
-        local ok, locale = pcall(gFunc_getLanguage)
-        if ok and type(locale) == "string" then
-            return CREDITS[locale] or CREDITS.en, MENU_TEXT[locale] or MENU_TEXT.en
-        end
-    end
-    return CREDITS.en, MENU_TEXT.en
+    local locale = gameLanguage()
+    return CREDITS[locale] or CREDITS.en, MENU_TEXT[locale] or MENU_TEXT.en
+end
+
+local function privacy(ctrl)
+    local box = instance("MINIUIMessageBox")
+    local _, menu = language()
+    local enabled, uid = state.privacy.enabled, state.privacy.uid
+    local content = "Optional reports include features used, the game language and playback startup ranges. "
+        .. "Sharing your Mini World UID is a separate choice.\nReports: " .. (enabled and "on" or "off")
+        .. " · Share UID: " .. (uid and "on" or "off")
+    native(box, "ShowMessageBox", 2, menu[7], content,
+        {enabled and "Turn reports off" or "Turn reports on", uid and "Keep UID private" or "Share UID"}, ctrl, {
+        function() savePrivacy(not enabled, false); privacy(ctrl) end,
+        function()
+            if not enabled or not state.uid then
+                note("Activa las analíticas primero y entra con una cuenta de Mini World.")
+                return
+            end
+            savePrivacy(true, not uid)
+            privacy(ctrl)
+        end,
+    })
 end
 
 local function about(ctrl)
@@ -488,11 +580,13 @@ end
 local function setTrack(ctrl, track, index, position)
     if type(track) ~= "table" or not track.mwKey then return end
     stop(state.play)
-    local play = { track = track, index = index, position = position or 0, loading = true }
+    local play = { track = track, index = index, position = position or 0, loading = true,
+        requestedAt = os.time(), privacy = state.privacy }
     state.play = play
     updatePlayer(ctrl, true)
     local function failed(error)
         if state.play ~= play then return end
+        measureStartup(play, true)
         play.loading = false
         updatePlayer(state.picker, true)
         note(error)
@@ -700,6 +794,7 @@ local function markStarted(play)
     play.started = os.time()
     if not play.logged then
         play.logged = true
+        countMetric("features", play.track.mwProvider == "local" and "local_playback" or "online_playback")
         remember(play.track)
     end
 end
@@ -715,6 +810,7 @@ local function changePlayback(ctrl, pause)
     elseif pause and play.started then
         if operate(play, "Pause") then
             play.position, play.started = clock(play), nil
+            countMetric("features", "pause")
         else
             note("El reproductor no pudo pausar la pista.")
         end
@@ -821,12 +917,15 @@ local function attachPicker(ctrl, ui)
         local credits, menu = language()
         entries[#entries + 1] = {title = menu[6], type = LIBRARY}
         entries[#entries + 1] = {title = menu[1], type = QUEUE}
+        entries[#entries + 1] = {title = menu[7], type = PRIVACY}
         entries[#entries + 1] = {title = credits[1], type = ABOUT}
         ctrl.define.leftInfos = entries
     end
     function ctrl:OnClickLeftItem(kind)
         if kind == ABOUT then about(self); return end
+        if kind == PRIVACY then privacy(self); return end
         if kind == QUEUE or kind == LIBRARY then
+            if kind == LIBRARY and model:GetListType() ~= LIBRARY then countMetric("features", "library") end
             local tracks = kind == QUEUE and state.queue or localLibrary(self.mwLocalFilter)
             model:SetMusicList(kind, tracks)
             model:AddDetailMusicList(tracks)
@@ -874,6 +973,7 @@ local function attachPicker(ctrl, ui)
         local query = text:match("^%s*(.-)%s*$")
         if query == "" then return end
         if #query > 200 then note("La búsqueda admite hasta 200 bytes."); return end
+        if state.token and state.expires > os.time() then countMetric("features", "online_search") end
         local m = self.model
         if m:GetListType() ~= m.LISTTYPE.SEARCH then self.oldListType = m:GetListType() end
         m:SetListType(m.LISTTYPE.SEARCH)
@@ -903,6 +1003,11 @@ local function attachPicker(ctrl, ui)
             about(ctrl)
             return
         end
+        if type(text) == "string" and text:match("^%s*/privacy%s*$") then
+            input:setText("")
+            privacy(ctrl)
+            return
+        end
         if type(text) == "string" and text:match("^%s*/queue%s*$") then
             input:setText("")
             ctrl:OnClickLeftItem(QUEUE)
@@ -913,6 +1018,7 @@ local function attachPicker(ctrl, ui)
         if queueAction == "add" or queueAction == "remove" or queueAction == "clear" then
             input:setText("")
             if queueAction == "clear" then
+                if #state.queue > 0 then countMetric("features", "queue") end
                 for i = #state.queue, 1, -1 do state.queue[i] = nil end
                 ctrl:RefreshMusicList()
             else
@@ -923,7 +1029,11 @@ local function attachPicker(ctrl, ui)
                     ctrl:OnAddMusic(selected.song_id)
                 else
                     for i, track in ipairs(state.queue) do
-                        if track.mwKey == selected.mwKey then table.remove(state.queue, i); break end
+                        if track.mwKey == selected.mwKey then
+                            table.remove(state.queue, i)
+                            countMetric("features", "queue")
+                            break
+                        end
                     end
                     ctrl:RefreshMusicList()
                 end
@@ -968,6 +1078,7 @@ local function attachPicker(ctrl, ui)
             if queued.mwKey == track.mwKey then return end
         end
         state.queue[#state.queue + 1] = track
+        countMetric("features", "queue")
         note("Pista añadida a la cola.")
         self:RefreshMusicList()
     end
@@ -1097,6 +1208,7 @@ local function tick()
         state.play, state.token, state.recommendations = nil, nil, nil
         state.pairRevision = state.pairRevision + 1
         readHistory()
+        readPrivacy()
         if visible(state.picker) then
             local model = state.picker.model
             model:ClearSearchList()
@@ -1107,6 +1219,7 @@ local function tick()
             state.picker:RefreshLeftList()
         end
     end
+    sendMetrics()
     refreshScene()
     local picker, feed = state.picker, state.recommendations
     if visible(picker) and picker.model:GetListType() == picker.model.LISTTYPE.RECOMMEND
@@ -1123,15 +1236,19 @@ local function tick()
         elseif play.loading then
             local checked, ready = native(play.readiness, "IsMusicReady")
             if checked and ready then
+                measureStartup(play, false)
                 play.loading = false
                 if not play.pauseRequested or not operate(play, "Pause") then
                     if play.pauseRequested then note("El reproductor no pudo pausar la pista.") end
                     markStarted(play)
+                else
+                    countMetric("features", "pause")
                 end
                 play.pauseRequested = nil
                 updatePlayer(state.picker, true)
                 if visible(state.picker) then state.picker:RefreshMusicList() end
             elseif os.time() - play.opened >= (play.isLocal and 12 or 25) then
+                measureStartup(play, true)
                 stop(play)
                 play.player, play.loading = nil, false
                 updatePlayer(state.picker, true)
@@ -1177,6 +1294,7 @@ end
 local function initialize()
     state.uid = accountUid()
     readHistory()
+    readPrivacy()
     watchScheduler()
     rawset(_G, "MWMusicConnect", pair)
     rawset(_G, "MWMusicVolume", volume)

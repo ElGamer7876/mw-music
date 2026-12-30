@@ -20,6 +20,7 @@ AccountManager = {getUin = function() return uid end}
 g_photo_root = "data/http/fixture-"
 local modal, recommendationRequests = nil, 0
 local listeners, nextListener = {}, 0
+local analytics, privacyRecords = {}, {}
 local responses = {
     pair = {token = "catalogo.temporal", expires_in = 3600},
     first = {next_offset = 20, tracks = {
@@ -42,6 +43,11 @@ threadpool = {
 }
 MiniHttp = {
     Post = function(url, callback, key, headers, body, ca, priority, connect, timeout)
+        if url == "https://music.example.test/v1/analytics" then
+            assert(body == "analytics-json" and headers == "Content-Type:application/json")
+            callback(204, "")
+            return
+        end
         assert(url == "https://music.example.test/v1/pair" and headers == "Content-Type:application/json")
         assert(key == "" and ca == "" and priority == 0 and connect == 8 and timeout == 30)
         assert(body == "json de canje" and not paired)
@@ -62,6 +68,15 @@ MiniHttp = {
 }
 JSON = {
     encode = function(_, value)
+        if value.language then
+            assert(not value.token and not value.path and not value.title and not value.tracks)
+            analytics[#analytics + 1] = value
+            return "analytics-json"
+        end
+        if type(value.enabled) == "boolean" then
+            privacyRecords[#privacyRecords + 1] = value
+            return "privacy-" .. #privacyRecords
+        end
         if value.tracks then
             local first = value.tracks[1]
             assert(value.version == 1 and (first.source_id == "1" or first.provider == "local"))
@@ -73,7 +88,9 @@ JSON = {
         assert(value.code == string.rep("a", 48) and value.protocol == 2)
         return "json de canje"
     end,
-    decode = function(_, body) return assert(responses[body] or recordings[body]) end,
+    decode = function(_, body)
+        return assert(responses[body] or recordings[body] or privacyRecords[tonumber(body:match("^privacy%-(%d+)$"))])
+    end,
 }
 function gFunc_getLanguage() return language end
 function gFunc_isStdioDirExist() return true end
@@ -208,7 +225,7 @@ local instances = {
     MiniUISceneMgr = { getCurrentSceneRootNode = function() return scene end },
     MINIUIMessageBox = {
         ShowMessageBox = function(_, mode, title, content, buttons, _, actions)
-            assert(title == "MW Music" and #buttons == #actions)
+            assert((title == "MW Music" or title == "Privacidad") and #buttons == #actions)
             modal = {mode = mode, content = content, buttons = buttons, actions = actions}
         end,
     },
@@ -439,6 +456,35 @@ localTime = localTime + 11
 tick()
 assert(playedPath == nextPath and files[firstPath] and lastGet == previousRequest,
     "la pista local siguiente reproduce sin HTTP y no se borra el archivo original")
+localTime = localTime + 310
+tick()
+assert(#analytics == 0, "las analíticas están desactivadas por defecto")
+language = "esn"
+command("/privacy")
+modal.actions[1]()
+command("/queue")
+command("/library")
+picker:SetPlayingMusic(personal[1], 1)
+tick()
+localTime = localTime + 300
+tick()
+assert(#analytics == 1 and analytics[1].language == "esn" and not analytics[1].uid
+    and analytics[1].features.local_playback == 1 and analytics[1].startup.under_two_seconds == 1,
+    "el permiso de analíticas no autoriza compartir el UID")
+command("/privacy")
+modal.actions[2]()
+command("/queue")
+command("/library")
+localTime = localTime + 300
+tick()
+assert(#analytics == 2 and analytics[2].uid == tostring(uid), "el UID requiere un segundo permiso")
+command("/privacy")
+modal.actions[1]()
+command("/queue")
+command("/library")
+localTime = localTime + 300
+tick()
+assert(#analytics == 2, "desactivar analíticas descarta las métricas pendientes")
 os.time = savedTime
 listeners[picker.view.widget.bouttonClose].callback()
 rawset(_G, "__mwMusicPrivateClient", nil)
