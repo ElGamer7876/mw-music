@@ -6,7 +6,8 @@ param(
     [uri]$BioUrl,
     [uri]$DiscordUrl,
     [string]$InnoCompiler,
-    [string]$OutputPath = (Join-Path $PSScriptRoot '../dist/site')
+    [string]$OutputPath = (Join-Path $PSScriptRoot '../dist/site'),
+    [switch]$ExistingWindowsInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +37,7 @@ foreach ($name in @('mw-icon.png', 'space-grotesk.woff2', 'OFL-space-grotesk.txt
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.css'), (Join-Path $PSScriptRoot 'site.js') -Destination $assets
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../client/import-music.ps1') -Destination $assets
 
-$template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index.html'))
+$layout = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'layout.html'))
 $manifest = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../backend/Cargo.toml'))
 $version = [regex]::Match($manifest, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
 if (!$version) { throw 'The server manifest is missing the release version.' }
@@ -68,17 +69,36 @@ try {
     Remove-Item -LiteralPath $config
 }
 
-$primaryDownload = '<a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>'
-$clientSetup = '<li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime.</p></li>'
-$installerNoticeHidden = ' hidden'
 if ($InnoCompiler) {
     & (Join-Path $PSScriptRoot '../client/windows/build.ps1') -InnoCompiler $InnoCompiler `
         -LuaFile (Join-Path $downloads 'MWMusic.lua') -Version $version -OutputDirectory $assets
-    $primaryDownload = '<a class="button primary" href="/site-assets/MWMusic-Setup.exe" download aria-describedby="installer-notice">Download for Windows (.exe) <span aria-hidden="true">↓</span></a>'
-    $clientSetup = '<li><h3>Install or load the Lua file</h3><p>Run the Windows setup and choose your Mini World data folder. If your loader supports automatic startup, choose its startup folder. For manual setup, <a href="/downloads/MWMusic.lua" download>download the Lua file</a>.</p></li>'
-    $installerNoticeHidden = ''
 }
-$page = $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator)
-$page = $page.Replace('__RELEASE_VERSION__', $version).Replace('__PRIMARY_DOWNLOAD__', $primaryDownload)
-$page = $page.Replace('__INSTALLER_NOTICE_HIDDEN__', $installerNoticeHidden)
-[IO.File]::WriteAllText((Join-Path $output 'index.html'), $page.Replace('__CLIENT_SETUP__', $clientSetup), $encoding)
+
+$pages = @(
+    @{ Id = 'home'; Label = 'Home'; Path = 'index.html'; Title = 'MW Music for Mini World'
+        Description = 'Play your own MP3s in Mini World or link the MW Music online catalog.' }
+    @{ Id = 'download'; Label = 'Downloads'; Path = 'download/index.html'; Title = 'Downloads · MW Music'
+        Description = 'Download MW Music for Mini World, the Lua client or the MP3 importer.' }
+    @{ Id = 'setup'; Label = 'Setup'; Path = 'setup/index.html'; Title = 'Setup · MW Music'
+        Description = 'Load MW Music in Mini World, add local MP3s and link the online catalog.' }
+    @{ Id = 'project'; Label = 'Project'; Path = 'project/index.html'; Title = 'Project · MW Music'
+        Description = 'Find the MW Music source code, server setup and creator links.' }
+)
+
+foreach ($page in $pages) {
+    $content = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $page.Path))
+    if ($page.Id -eq 'download' -and !$InnoCompiler -and !$ExistingWindowsInstaller) {
+        $content = [regex]::Replace($content, '(?s)<!-- WINDOWS-INSTALLER -->.*?<!-- /WINDOWS-INSTALLER -->\s*', '')
+    }
+    $content = $content.Replace('__PAIRING_URL__', $portal).Replace('__RELEASE_VERSION__', $version)
+    $content = $content.Replace('__CREATOR_SECTION__', $creator)
+    $navigation = foreach ($link in $pages) {
+        $current = if ($link.Id -eq $page.Id) { ' aria-current="page"' } else { '' }
+        '<a href="/' + $link.Path + '"' + $current + '>' + $link.Label + '</a>'
+    }
+    $document = $layout.Replace('__PAGE__', $page.Id).Replace('__TITLE__', $page.Title)
+    $document = $document.Replace('__DESCRIPTION__', $page.Description).Replace('__CONTENT__', $content.TrimEnd())
+    $destination = Join-Path $output $page.Path
+    $null = New-Item -Path (Split-Path -Parent $destination) -ItemType Directory -Force
+    [IO.File]::WriteAllText($destination, $document.Replace('__NAVIGATION__', ($navigation -join "`n      ")), $encoding)
+}

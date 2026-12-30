@@ -129,9 +129,9 @@ Build the static home page with the HTTPS origin of your API and its pairing por
 pwsh -NoProfile -File site/build.ps1 -ApiUrl https://api.example.com
 ```
 
-To include the Windows installer, run the site build on Windows with Inno Setup 7. Pass `-InnoCompiler 'C:\path\to\ISCC.exe'` to produce `dist/site/site-assets/MWMusic-Setup.exe`.
+To include the Windows installer, run the site build on Windows with Inno Setup 7. Pass `-InnoCompiler 'C:\path\to\ISCC.exe'` to produce `dist/site/site-assets/MWMusic-Setup.exe`. Pass `-ExistingWindowsInstaller` when rebuilding the pages for a site that already serves that file.
 
-Serve `dist/site` from your static web host. Keep `site-assets` and `downloads` at the root of the site. To serve it from a dedicated HTTPS host in Nginx, use the [static locations example](deploy/nginx/mw-music-site.locations.conf.example). The **Get key** links open your API's pairing page, where players generate a key and copy the `/mw` command. Each key can be used once within five minutes.
+Serve `dist/site` from your static web host. The home page is `index.html`, with separate pages at `download/index.html`, `setup/index.html` and `project/index.html`. Keep `site-assets` and `downloads` at the root of the site. To serve it from a dedicated HTTPS host in Nginx, use the [static locations example](deploy/nginx/mw-music-site.locations.conf.example). The **Get key** links open your API's pairing page, where players generate a key and copy the `/mw` command. Each key can be used once within five minutes.
 
 Pass `-Author`, `-BioUrl`, and `-DiscordUrl` to show the creator credit on the page and in the Lua download. `-AuthorUid` adds a Mini World UID to the Lua credit.
 

@@ -1,0 +1,35 @@
+<header class="page-intro">
+  <h1>Setup</h1>
+  <p class="lead">Load MW Music, play your MP3s or link the online catalog.</p>
+</header>
+
+<section class="section" id="setup" aria-labelledby="setup-title">
+  <h2 id="setup-title">Load the player</h2>
+  <p><a href="/download/index.html">Download MW Music</a> and open the Lua file in a compatible Mini World runtime. If your loader supports automatic startup, place the Lua file in its documented startup folder.</p>
+</section>
+
+<section class="section" id="local-music" aria-labelledby="local-title">
+  <h2 id="local-title">Play your own MP3s</h2>
+  <ol class="setup-list">
+    <li><h3>Import your files</h3><p>Run the <a href="/site-assets/import-music.ps1" download>MP3 importer</a> with your music folder and the Mini World data folder. See the <a href="https://github.com/ElGamer7876/mw-music#play-local-mp3s">import command</a> in the documentation.</p></li>
+    <li><h3>Open Local library</h3><p>Search for a track in the player. Select it and use <strong>Queue actions</strong> to add it to your queue. Local tracks and the personal queue work without a key.</p></li>
+  </ol>
+</section>
+
+<section class="section" id="catalog" aria-labelledby="catalog-title">
+  <h2 id="catalog-title">Link the online catalog</h2>
+  <ol class="setup-list">
+    <li><h3>Generate a key</h3><p>Select <strong>Get key</strong> in the player or on this page. Generate a key on the pairing page and copy it. Each key expires after five minutes and works once.</p></li>
+    <li><h3>Paste it in the player</h3><p>Paste the copied text into the MW Music search box and submit it. If the key expires, generate a new one.</p></li>
+  </ol>
+  <div class="actions">
+    <a class="button primary" id="get-key" href="__PAIRING_URL__">Get key <span aria-hidden="true">↗</span></a>
+  </div>
+  <p class="notice" id="linked-notice" hidden role="status">Device linked. You can now search for music in Mini World.</p>
+  <p>The server chooses which libraries are available. Supported sources include AzuraCast, Jamendo, Audius, Internet Archive and private Navidrome libraries.</p>
+</section>
+
+<section class="section" id="privacy" aria-labelledby="privacy-title">
+  <h2 id="privacy-title">Privacy</h2>
+  <p>Recent tracks are saved on your device. Optional usage reports are off by default. Open <strong>Privacy</strong> in the player to see what can be shared. Sharing your UID takes a separate choice.</p>
+</section>

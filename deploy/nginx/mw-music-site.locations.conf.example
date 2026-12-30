@@ -5,6 +5,23 @@ location = / {
     expires -1;
 }
 
+location = /index.html {
+    root /var/www/mw-music-site;
+    try_files $uri =404;
+    expires -1;
+}
+
+location ~ ^/(download|setup|project)/?$ {
+    absolute_redirect off;
+    return 301 /$1/index.html$is_args$args;
+}
+
+location ~ ^/(download|setup|project)/index\.html$ {
+    root /var/www/mw-music-site;
+    try_files $uri =404;
+    expires -1;
+}
+
 location ^~ /site-assets/ {
     root /var/www/mw-music-site;
     try_files $uri =404;
