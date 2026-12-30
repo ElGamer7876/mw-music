@@ -8,6 +8,7 @@
   <title>MW Music for Mini World</title>
   <link rel="icon" type="image/png" href="/site-assets/mw-icon.png">
   <link rel="stylesheet" href="/site-assets/site.css">
+  <script defer src="/site-assets/site.js"></script>
 </head>
 <body>
   <header class="shell topbar">
@@ -29,9 +30,10 @@
         <p class="lead">Find a track, play it in-game, and pick up where you left off from your recent tracks. Download the Lua client and use a one-time key to link it.</p>
         <div class="actions">
           <a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>
-          <a class="button secondary" href="__PAIRING_URL__" aria-describedby="key-notice">Get key <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" id="get-key" href="__PAIRING_URL__" aria-describedby="key-notice">Get key <span aria-hidden="true">↗</span></a>
         </div>
         <p class="notice" id="key-notice">Get key opens the pairing portal. Each key expires after <strong>5 minutes</strong> and works once.</p>
+        <p class="notice" id="linked-notice" hidden role="status">Device linked. You can now search for music in Mini World.</p>
       </div>
       <div class="deck" aria-hidden="true">
         <div class="record"><div class="record-label"><img src="/site-assets/mw-icon.png" width="104" height="104" alt=""></div></div>
@@ -64,6 +66,15 @@
       <h2 id="server-title">Run your own server</h2>
       <p>Set up the API with Docker or the native binary, choose which services your players can use, and build a Lua client for your own server URL.</p>
       <a href="https://github.com/ElGamer7876/mw-music#server-setup">Read the server and client setup <span aria-hidden="true">↗</span></a>
+    </section>
+    <section class="section" id="versions" aria-labelledby="versions-title">
+      <h2 id="versions-title">Versions</h2>
+      <p><strong>__RELEASE_VERSION__</strong> is the current client. It adds now-playing artwork, a local queue, recommendations based on listening history, and verified web pairing.</p>
+      <p>Version 0.1.0 is archived for isolated self-hosted testing. The public server requires the current protocol.</p>
+      <div class="actions">
+        <a class="button secondary" href="https://github.com/ElGamer7876/mw-music/blob/main/CHANGELOG.md">Changelog</a>
+        <a class="button secondary" href="https://github.com/ElGamer7876/mw-music/archive/f5274f8a8a23cb412653eb084158fcff9fe82f57.zip">Download 0.1.0 source</a>
+      </div>
     </section>
     __CREATOR_SECTION__
   </main>

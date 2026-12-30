@@ -64,12 +64,14 @@ $null = New-Item -ItemType Directory -Path $stationDir -Force
 ) | ConvertTo-Json | Set-Content -LiteralPath $catalogFile
 $env:MW_BIND = "127.0.0.1:$apiPort"
 $env:MW_PUBLIC_URL = $base
+$env:MW_SITE_URL = 'https://music.example.test'
 $env:MW_STATE_DIR = $stateDir
 $env:MW_PROVIDERS = ''
 $env:MW_PUBLIC_PROVIDERS = ''
 $env:AGENT_SECRET = "agent-" + [Guid]::NewGuid().ToString('N')
 $env:ADMIN_SECRET = "admin-" + [Guid]::NewGuid().ToString('N')
 $env:SESSION_SECRET = "session-" + [Guid]::NewGuid().ToString('N')
+$env:MW_ROOM_SECRET = "room-" + [Guid]::NewGuid().ToString('N')
 $env:NAVIDROME_URL = "http://127.0.0.1:$fixturePort"
 $env:NAVIDROME_ALLOW_HTTP = 'true'
 $env:NAVIDROME_USER = 'smoke'
@@ -87,6 +89,14 @@ try {
     $fixture = Start-Process -WindowStyle Hidden -FilePath $fixtureExecutable -ArgumentList @('"' + $fixtureFile + '"', $fixturePort) -PassThru
     $backend = Start-Backend
     $null = Call-Api /health 200
+    $version = (Call-Api /v1/version 200).Content | ConvertFrom-Json
+    Assert-Equal $version.client_protocol 2 'protocolo mínimo anunciado'
+    $snap = @{ revision = 1; players = 2; current = 90001; queue = @(90002) }
+    $null = Call-Api /v1/rooms/fixture 401 '' PUT $snap
+    $null = Call-Api /v1/rooms/fixture 204 $env:MW_ROOM_SECRET PUT $snap
+    $null = Call-Api /v1/rooms/fixture 409 $env:MW_ROOM_SECRET PUT $snap
+    $room = (Call-Api /v1/rooms/fixture 200 $env:MW_ROOM_SECRET).Content | ConvertFrom-Json
+    Assert-Equal $room.queue[0] 90002 'cola del mapa autenticada'
     $portal = Call-Api / 200
     if ($portal.Content -notmatch 'Generate code' -or $portal.Content -notmatch 'MW Music search box in Mini World') {
         throw 'La portada debe permitir generar un código y mostrar cómo vincularlo.'
@@ -98,8 +108,16 @@ try {
     $null = Call-Api /v1/pair/public 403 '' POST -Origin 'https://example.invalid'
     $publicCode = (Call-Api /v1/pair/public 201 '' POST -Origin $base).Content | ConvertFrom-Json
     Assert-Equal $publicCode.expires_in 300 'vigencia del código público'
-    $publicGrant = (Call-Api /v1/pair 200 '' POST @{ code = $publicCode.code }).Content | ConvertFrom-Json
-    $null = Call-Api /v1/pair 401 '' POST @{ code = $publicCode.code }
+    $receiptPath = "/v1/pair/public/$($publicCode.receipt)"
+    $pending = Call-Api $receiptPath 200 '' GET -Origin $env:MW_SITE_URL
+    Assert-Equal ($pending.Content | ConvertFrom-Json).status 'pending' 'el sitio espera el canje'
+    Assert-Equal $pending.Headers['Access-Control-Allow-Origin'][0] $env:MW_SITE_URL 'origen web autorizado'
+    $null = Call-Api /v1/pair 426 '' POST @{ code = $publicCode.code }
+    $null = Call-Api /v1/pair 426 '' POST @{ code = $publicCode.code; protocol = 1 }
+    $publicGrant = (Call-Api /v1/pair 200 '' POST @{ code = $publicCode.code; protocol = 2 }).Content | ConvertFrom-Json
+    $linked = (Call-Api $receiptPath 200).Content | ConvertFrom-Json
+    Assert-Equal $linked.status 'linked' 'el sitio verifica el canje'
+    $null = Call-Api /v1/pair 401 '' POST @{ code = $publicCode.code; protocol = 2 }
     $null = Call-Api '/v1/search?provider=jamendo' 200 $publicGrant.token
     $publicCatalog = (Call-Api '/v1/search?provider=navidrome' 200 $publicGrant.token).Content | ConvertFrom-Json
     Assert-Equal $publicCatalog.providers.navidrome.status 'disabled' 'biblioteca privada fuera del catálogo público'
@@ -129,6 +147,8 @@ try {
     $publicStatus = (Call-Api /admin/api/status 200 $admin).Content | ConvertFrom-Json
     Assert-Equal ($publicStatus.devices | Where-Object id -eq $publicId).status 'active' 'vínculo público visible en el panel'
     $null = Call-Api "/admin/api/devices/$publicId" 204 $admin DELETE
+    $revokedReceipt = (Call-Api $receiptPath 200).Content | ConvertFrom-Json
+    Assert-Equal $revokedReceipt.status 'expired' 'el sitio detecta la revocación'
     $null = Call-Api '/v1/search?provider=jamendo' 401 $publicGrant.token
     $nav = (Call-Api /admin/api/providers/navidrome/check 200 $admin POST).Content | ConvertFrom-Json
     Assert-Equal $nav.status 'ok' 'ping del proveedor Navidrome simulado'
@@ -136,9 +156,9 @@ try {
     $device = (Call-Api /admin/api/devices 201 $admin POST @{ label = 'Cliente de prueba' }).Content | ConvertFrom-Json
     $handoff = (Call-Api /v1/pair/prepare 200 '' POST @{ code = $device.code }).Content | ConvertFrom-Json
     if ($handoff.code -eq $device.code -or $handoff.expires_in -le 0) { throw 'La portada no devolvió un código temporal nuevo.' }
-    $null = Call-Api /v1/pair 401 '' POST @{ code = $device.code }
-    $grant = (Call-Api /v1/pair 200 '' POST @{ code = $handoff.code }).Content | ConvertFrom-Json
-    $null = Call-Api /v1/pair 401 '' POST @{ code = $handoff.code }
+    $null = Call-Api /v1/pair 401 '' POST @{ code = $device.code; protocol = 2 }
+    $grant = (Call-Api /v1/pair 200 '' POST @{ code = $handoff.code; protocol = 2 }).Content | ConvertFrom-Json
+    $null = Call-Api /v1/pair 401 '' POST @{ code = $handoff.code; protocol = 2 }
     $session = [uri]::EscapeDataString($grant.token)
     $catalog = (Call-Api "/v1/search?provider=navidrome&q=prueba&token=$session" 200).Content | ConvertFrom-Json
     Assert-Equal $catalog.tracks[0].id 'navidrome:test-song' 'identificador normalizado'
@@ -175,7 +195,7 @@ try {
     $null = Call-Api '/v1/recommendations?provider=navidrome' 200 $agent.token
     $null = Call-Api '/v1/search?provider=navidrome' 429 $agent.token
     $second = (Call-Api /admin/api/devices 201 $admin POST @{ label = 'Segundo cliente' }).Content | ConvertFrom-Json
-    $secondGrant = (Call-Api /v1/pair 200 '' POST @{ code = $second.code }).Content | ConvertFrom-Json
+    $secondGrant = (Call-Api /v1/pair 200 '' POST @{ code = $second.code; protocol = 2 }).Content | ConvertFrom-Json
     $null = Call-Api '/v1/search?provider=jamendo' 200 $secondGrant.token
     $null = Call-Api '/v1/search?provider=jamendo' 429 $secondGrant.token
     if ($LivePublicCatalog) {
@@ -196,7 +216,7 @@ try {
 
     $null = Call-Api /admin/api/limits 204 $admin PUT @{ global_per_minute = 80; client_per_minute = 20; auth_per_minute = 20 }
     $nextCode = (Call-Api /v1/pair/public 201 '' POST -Origin $base).Content | ConvertFrom-Json
-    $nextGrant = (Call-Api /v1/pair 200 '' POST @{ code = $nextCode.code }).Content | ConvertFrom-Json
+    $nextGrant = (Call-Api /v1/pair 200 '' POST @{ code = $nextCode.code; protocol = 2 }).Content | ConvertFrom-Json
     $nextTrack = (Call-Api '/v1/track?provider=azuracast&id=fixture-track' 200 $nextGrant.token).Content | ConvertFrom-Json
 
     Stop-Process -InputObject $backend

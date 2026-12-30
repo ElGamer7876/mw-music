@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)] [uri]$ApiUrl,
     [string]$Author = '',
     [ValidatePattern('^[0-9]+$')] [string]$AuthorUid,
+    [uri]$SiteUrl,
     [uri]$BioUrl,
     [uri]$DiscordUrl,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../dist/site')
@@ -12,7 +13,7 @@ if (!$ApiUrl.IsAbsoluteUri -or $ApiUrl.Scheme -ne 'https' -or !$ApiUrl.Host -or
     $ApiUrl.UserInfo -or $ApiUrl.AbsolutePath -ne '/' -or $ApiUrl.Query -or $ApiUrl.Fragment) {
     throw 'Use the HTTPS origin that serves the pairing portal and API.'
 }
-foreach ($link in @($BioUrl, $DiscordUrl)) {
+foreach ($link in @($BioUrl, $DiscordUrl, $SiteUrl)) {
     if ($null -ne $link -and (!$link.IsAbsoluteUri -or $link.Scheme -ne 'https' -or !$link.Host -or $link.UserInfo)) {
         throw 'Creator links must be absolute HTTPS URLs without credentials.'
     }
@@ -31,9 +32,12 @@ $pairAssets = Join-Path $PSScriptRoot '../backend/src/pair'
 foreach ($name in @('mw-icon.png', 'space-grotesk.woff2', 'OFL-space-grotesk.txt')) {
     Copy-Item -LiteralPath (Join-Path $pairAssets $name) -Destination $assets
 }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.css') -Destination $assets
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.css'), (Join-Path $PSScriptRoot 'site.js') -Destination $assets
 
 $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index.html'))
+$manifest = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../backend/Cargo.toml'))
+$version = [regex]::Match($manifest, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+if (!$version) { throw 'The server manifest is missing the release version.' }
 $portal = [Net.WebUtility]::HtmlEncode($origin + '/')
 $links = @(
     if ($BioUrl) { '<a class="button secondary" href="' + [Net.WebUtility]::HtmlEncode($BioUrl.AbsoluteUri) + '">Visit bio</a>' }
@@ -46,13 +50,14 @@ if ($Author -or $links.Count) {
     if ($links.Count) { $creator += '<div class="actions">' + ($links -join ' ') + '</div>' }
     $creator += '</section>'
 }
-[IO.File]::WriteAllText((Join-Path $output 'index.html'), $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator), $encoding)
+[IO.File]::WriteAllText((Join-Path $output 'index.html'), $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator).Replace('__RELEASE_VERSION__', $version), $encoding)
 
 $config = [IO.Path]::GetTempFileName()
 try {
     $lua = @('MWMusicConfig = {')
     $clientAuthor = if ($AuthorUid) { "$Author (UID: $AuthorUid)" } else { $Author }
-    $fields = [ordered]@{ api_url = $origin; author = $clientAuthor; bio_url = $BioUrl.AbsoluteUri; discord_url = $DiscordUrl.AbsoluteUri }
+    $fields = [ordered]@{ api_url = $origin; author = $clientAuthor; bio_url = $BioUrl.AbsoluteUri;
+        discord_url = $DiscordUrl.AbsoluteUri; site_url = $SiteUrl.AbsoluteUri }
     foreach ($field in $fields.GetEnumerator()) {
         if ($field.Value) { $lua += '    ' + $field.Key + ' = ' + (ConvertTo-Json -Compress -InputObject $field.Value) + ',' }
     }

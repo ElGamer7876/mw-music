@@ -154,7 +154,7 @@ pub fn media_url(app: &App, subject: &str, id: &str, expires: u64) -> String {
     let token = auth::sign(
         &app.config.session_secret,
         subject,
-        &format!("azuracast:{id}"),
+        &crate::current_scope(&format!("azuracast:{id}")),
         expires,
     );
     let mut url = app.config.public_url.clone();

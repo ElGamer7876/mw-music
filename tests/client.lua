@@ -1,7 +1,13 @@
 -- Simula las firmas observadas en Mini World. No reproduce audio.
+local openedUrl
 MWMusicConfig = {
     api_url = "https://music.example.test/", author = "Example author",
     bio_url = "https://example.test/bio", discord_url = "https://example.test/discord",
+    site_url = "https://example.test/home", open_url = function(url)
+        if url:match("/home$") then return false end
+        openedUrl = url
+        return true
+    end,
 }
 local queue, tick = {}, nil
 local opened, club, picker, scene = 0, nil, nil, {}
@@ -9,12 +15,15 @@ local played, paused, resumed, stopped = 0, 0, 0, 0
 local paired, lastGet = false, nil
 local files, recordings = {}, {}
 local language = "esn"
-local modal, copied, recommendationRequests = nil, nil, 0
+local uid, menuTrack, menuCover = nil, nil, nil
+AccountManager = {getUin = function() return uid end}
+g_photo_root = "data/http/fixture-"
+local modal, recommendationRequests = nil, 0
 local listeners, nextListener = {}, 0
 local responses = {
     pair = {token = "catalogo.temporal", expires_in = 3600},
     first = {next_offset = 20, tracks = {
-        {id = "jamendo:1", source_id = "1", title = "Una", provider = "jamendo", audio = "https://audio.example/one", download = "https://audio.example/download/one.mp3", duration = 300},
+        {id = "jamendo:1", source_id = "1", title = "Una", provider = "jamendo", audio = "https://audio.example/one", download = "https://audio.example/download/one.mp3", duration = 300, image = "https://art.example/one.jpg"},
         {id = "audius:1", source_id = "1", title = "Dos", provider = "audius", audio = "https://audio.example/two", duration = 200},
     }},
     last = {tracks = {
@@ -60,13 +69,12 @@ JSON = {
             recordings[key] = value
             return key
         end
-        assert(value.code == string.rep("a", 48))
+        assert(value.code == string.rep("a", 48) and value.protocol == 2)
         return "json de canje"
     end,
     decode = function(_, body) return assert(responses[body] or recordings[body]) end,
 }
 function gFunc_getLanguage() return language end
-function GetClientInfo() return {clickCopy = function(_, url) copied = url end} end
 function gFunc_isStdioDirExist() return true end
 function gFunc_makeStdioDir() end
 function gFunc_readTxtFile(path) return files[path] or "" end
@@ -75,8 +83,8 @@ function gFunc_isStdioFileExist(path) return files[path] ~= nil end
 function gFunc_renameStdioPath(before, after) files[after], files[before] = files[before], nil end
 function gFunc_deleteStdioFile(path) files[path] = nil end
 ns_http = {func = {downloadFile = function(url, path, _, done)
-    assert(url == "https://audio.example/download/one.mp3")
-    files[path] = "fixture sin audio"
+    assert(url == "https://audio.example/download/one.mp3" or url == "https://art.example/one.jpg")
+    files[path] = "fixture"
     done({}, 0)
 end}}
 
@@ -146,6 +154,7 @@ local scheduler = {
         tick = callback
         return "simulated-scheduler-key"
     end,
+    unreg = function() tick = nil end,
 }
 local ui = {}
 function ui:GetCtrl(kind) if kind == "MiniClubPlayer" then return club end; return picker end
@@ -157,7 +166,13 @@ function ui:OpenUI(kind, package, controller)
     if kind == "QQMusicPlayer" then
         assert(controller == "MiniClubPlayerAutoGen")
         assert(not club)
-        club, opened = {}, opened + 1
+        club, opened = {
+            model = {PLAYSTATE = {PLAY = 1, STOP = 2, PAUSE = 3}},
+            view = {
+                refreshPlayStateView = function(_, track, mode) if mode == 1 then menuTrack = track end end,
+                RefreshRecord = function(_, path) menuCover = path end,
+            },
+        }, opened + 1
     else
         assert(controller == "QQMusicTriggerAutoGen")
         picker = createPicker()
@@ -206,10 +221,15 @@ for locale, prefix in pairs(expectedCredits) do
     assert(modal.content == prefix .. " Example author" and modal.mode == 2)
 end
 modal.actions[1]()
-assert(copied == "https://example.test/bio" and modal.content:find(copied, 1, true))
+assert(modal.content == "https://example.test/home", "la página sigue visible si el cargador no abre URL")
 MWMusicAbout()
 modal.actions[2]()
-assert(copied == "https://example.test/discord" and modal.content:find(copied, 1, true))
+modal.actions[1]()
+assert(openedUrl == "https://example.test/bio")
+MWMusicAbout()
+modal.actions[2]()
+modal.actions[2]()
+assert(openedUrl == "https://example.test/discord")
 picker.view.widget.searchEdit.text = "/mw " .. string.rep("a", 48)
 picker.view:OnSearchMusic()
 assert(paired and picker.view.widget.searchEdit.text == "", "el código debe canjearse sin persistir en la búsqueda")
@@ -227,6 +247,7 @@ assert(data.count == 3 and data.total_count == 3, "paginación con deduplicació
 picker:SetPlayingMusic(data.list[1], 1)
 tick()
 assert(picker.model.playing and played == 1)
+assert(menuTrack and menuTrack.mwKey == "jamendo:1" and menuCover and menuCover:match("%.jpg_$"), "el menú muestra la pista y su carátula")
 assert(files["data/http/mw_music/history-1.json"] == "history-1", "se guarda un historial sin URLs ni tokens")
 picker:OnButtonStateChange(picker.model.PLAYSTATE.STOP)
 assert(not picker.model.playing and paused == 1)
@@ -293,4 +314,11 @@ tick(); tick(); tick()
 club:OpenMusicPlayer()
 assert(picker.model:GetMusicList(2)[1].mwKey == "jamendo:1")
 assert(not picker.model:GetMusicList(2)[1].song_play_url, "el historial renueva la URL al seleccionar")
+local previousScheduler = tick
+scheduler.luaScheduler = {}
+queue[2][2]()
+assert(tick and tick == previousScheduler, "vuelve a registrar el callback si Mini World reemplaza el programador")
+uid = 300000001
+tick()
+assert(#picker.model:GetMusicList(2) == 0, "el historial de otro UID no se mezcla con el anterior")
 print("OK Lua simulado: canje, créditos, enlaces, recomendaciones, restauración e historial")

@@ -15,12 +15,21 @@ local STORAGE = "data/http/mw_music/"
 local HISTORY_LIMIT = 20
 local PROVIDERS = {jamendo = true, audius = true, archive = true, navidrome = true, azuracast = true}
 local ABOUT = "mw-music-about"
+local QUEUE = "mw-music-queue"
+local CLIENT_PROTOCOL = 2
 local CREDITS = {
-    en = {"About", "Created by", "Close", "Copy bio", "Copy Discord", "Link copied."},
-    esn = {"Información", "Creado por", "Cerrar", "Copiar bio", "Copiar Discord", "Enlace copiado."},
-    vie = {"Thông tin", "Tạo bởi", "Đóng", "Sao chép hồ sơ", "Sao chép Discord", "Đã sao chép liên kết."},
-    ptb = {"Sobre", "Criado por", "Fechar", "Copiar bio", "Copiar Discord", "Link copiado."},
-    rus = {"О программе", "Создано", "Закрыть", "Копировать био", "Копировать Discord", "Ссылка скопирована."},
+    en = {"About", "Created by", "Close"},
+    esn = {"Información", "Creado por", "Cerrar"},
+    vie = {"Thông tin", "Tạo bởi", "Đóng"},
+    ptb = {"Sobre", "Criado por", "Fechar"},
+    rus = {"О программе", "Создано", "Закрыть"},
+}
+local MENU_TEXT = {
+    en = {"Queue", "Website", "Links", "Bio", "Discord"},
+    esn = {"Cola", "Página", "Enlaces", "Bio", "Discord"},
+    vie = {"Hàng đợi", "Trang web", "Liên kết", "Hồ sơ", "Discord"},
+    ptb = {"Fila", "Site", "Links", "Bio", "Discord"},
+    rus = {"Очередь", "Сайт", "Ссылки", "Профиль", "Discord"},
 }
 
 if rawget(_G, KEY) then return end
@@ -31,7 +40,7 @@ end
 
 local state = {
     history = {}, ids = {}, nextId = 1000000000, pairRevision = 0,
-    volume = 1, epoch = os.time(), pendingArt = {}, loadedArt = {}, roomStable = 0,
+    volume = 1, epoch = os.time(), pendingArt = {}, loadedArt = {}, roomStable = 0, queue = {},
 }
 rawset(_G, KEY, state)
 
@@ -137,8 +146,12 @@ local function pair(code)
     end
     state.pairRevision = state.pairRevision + 1
     local revision = state.pairRevision
-    request("/v1/pair", { code = code }, function(data, error)
+    request("/v1/pair", { code = code, protocol = CLIENT_PROTOCOL }, function(data, error, status)
         if revision ~= state.pairRevision then return end
+        if status == 426 then
+            note("Esta versión del cliente ya no es compatible. Descarga la versión actual.")
+            return
+        end
         local lifetime = data and tonumber(data.expires_in)
         if not lifetime or lifetime <= 0 or type(data.token) ~= "string" then
             note(error or "El servidor no autorizó el dispositivo.")
@@ -196,11 +209,26 @@ local function storage()
     return gFunc_isStdioDirExist(STORAGE)
 end
 
+local function accountUid()
+    local ok, uid = native(AccountManager, "getUin")
+    if not ok then return end
+    if type(uid) == "number" then
+        if uid < 1 or uid > 9007199254740991 or uid % 1 ~= 0 then return end
+        uid = string.format("%.0f", uid)
+    end
+    if type(uid) == "string" and #uid <= 16 and uid:match("^[1-9]%d*$") then return uid end
+end
+
+local function historyFile(slot)
+    local suffix = state.uid and (state.uid .. "-") or ""
+    return STORAGE .. "history-" .. suffix .. slot .. ".json"
+end
+
 local function readHistory()
     if not JSON or type(JSON.decode) ~= "function" or type(gFunc_readTxtFile) ~= "function" then return end
     local newest
     for slot = 0, 1 do
-        local ok, content = pcall(gFunc_readTxtFile, STORAGE .. "history-" .. slot .. ".json")
+        local ok, content = pcall(gFunc_readTxtFile, historyFile(slot))
         if ok and type(content) == "string" and #content > 0 and #content <= 65536 then
             local decoded, data = pcall(JSON.decode, JSON, content)
             if decoded and type(data) == "table" and data.version == 1
@@ -237,7 +265,7 @@ local function remember(item)
     end
     local encoded, body = pcall(JSON.encode, JSON, {version = 1, generation = generation, tracks = tracks})
     if not encoded or type(body) ~= "string" then return end
-    local written, result = pcall(gFunc_writeTxtFile, STORAGE .. "history-" .. (generation % 2) .. ".json", body)
+    local written, result = pcall(gFunc_writeTxtFile, historyFile(generation % 2), body)
     if written and result ~= false then state.historyGeneration = generation end
 end
 
@@ -255,19 +283,46 @@ local function visible(ctrl)
     return ctrl and state.picker == ctrl and ctrl.model and ctrl.view and not ctrl.model:IsCloseUI()
 end
 
+local function loadArt(track, paint)
+    if not track or not https(track.album_pic) or not g_photo_root then return end
+    local path = g_photo_root .. "mw_music_" .. state.epoch .. "_" .. track.song_id .. ".jpg_"
+    if state.loadedArt[path] then paint(path); return end
+    if state.pendingArt[path] then
+        local callbacks = state.pendingArt[path]
+        if #callbacks < 8 then callbacks[#callbacks + 1] = paint end
+        return
+    end
+    local downloader = ns_http and ns_http.func and ns_http.func.downloadFile
+    if type(downloader) ~= "function" or type(gFunc_isStdioFileExist) ~= "function"
+        or type(gFunc_renameStdioPath) ~= "function" then return end
+    local temp, callbacks = path .. ".tmp", {paint}
+    state.pendingArt[path] = callbacks
+    local ok = pcall(downloader, track.album_pic, temp, nil, function(_, result)
+        state.pendingArt[path] = nil
+        if result == 0 and gFunc_isStdioFileExist(temp) then
+            gFunc_renameStdioPath(temp, path)
+            state.loadedArt[path] = gFunc_isStdioFileExist(path)
+            if state.loadedArt[path] then
+                for _, callback in ipairs(callbacks) do callback(path) end
+            end
+        end
+    end, {filePath = temp})
+    if not ok then state.pendingArt[path] = nil end
+end
+
 local function language()
     if type(gFunc_getLanguage) == "function" then
         local ok, locale = pcall(gFunc_getLanguage)
         if ok and type(locale) == "string" then
-            return CREDITS[locale] or CREDITS.en
+            return CREDITS[locale] or CREDITS.en, MENU_TEXT[locale] or MENU_TEXT.en
         end
     end
-    return CREDITS.en
+    return CREDITS.en, MENU_TEXT.en
 end
 
 local function about(ctrl)
     local box = instance("MINIUIMessageBox")
-    local copy = language()
+    local copy, menu = language()
     local content = AUTHOR and AUTHOR ~= "" and (copy[2] .. " " .. AUTHOR) or "MW Music"
     local function close()
         native(box, "HideMessageBox")
@@ -278,20 +333,26 @@ local function about(ctrl)
         if not https(url) then return end
         buttons[#buttons + 1] = title
         actions[#actions + 1] = function()
-            local copied = false
-            if type(GetClientInfo) == "function" then
-                local ok, client = pcall(GetClientInfo)
-                if ok then
-                    local called, result = native(client, "clickCopy", url)
-                    copied = called and result ~= false
-                end
+            if type(config.open_url) == "function" then
+                local ok, opened = pcall(config.open_url, url)
+                if ok and opened == true then close(); return end
             end
-            local message = copied and (copy[6] .. "\n" .. url) or url
-            native(box, "ShowMessageBox", 1, "MW Music", message, {copy[3]}, ctrl, {close})
+            native(box, "ShowMessageBox", 1, "MW Music", url, {copy[3]}, ctrl, {close})
         end
     end
-    addLink(config.bio_url, copy[4])
-    addLink(config.discord_url, copy[5])
+    addLink(config.bio_url, menu[4])
+    addLink(config.discord_url, menu[5])
+    if https(config.site_url) then
+        local linkButtons, linkActions = buttons, actions
+        buttons, actions = {}, {}
+        addLink(config.site_url, menu[2])
+        if #linkButtons > 0 then
+            buttons[2] = menu[3]
+            actions[2] = function()
+                native(box, "ShowMessageBox", #linkButtons == 2 and 2 or 1, "MW Music", content, linkButtons, ctrl, linkActions)
+            end
+        end
+    end
     if #buttons == 0 then buttons, actions = {copy[3]}, {close} end
     native(box, "ShowMessageBox", #buttons == 2 and 2 or 1, "MW Music", content, buttons, ctrl, actions)
 end
@@ -316,6 +377,25 @@ local function updatePlayer(ctrl, repaint)
         if button then button:setSelectedIndex(play.started and view.BUTTONSTATE.PLAY or view.BUTTONSTATE.STOP) end
     end
     view:RefreshTime()
+end
+
+local function updateMenu()
+    local club, play = state.club, state.play
+    if not club or not club.view or not club.model or not club.model.PLAYSTATE then return end
+    local modes = club.model.PLAYSTATE
+    local mode = play and (play.started and modes.PLAY or (play.player and not play.loading and modes.PAUSE)) or modes.STOP
+    if not play and state.menuClub ~= club then return end
+    if state.menuClub == club and state.menuPlay == play and state.menuMode == mode then return end
+    state.menuClub, state.menuPlay, state.menuMode = club, play, mode
+    native(club.view, "refreshPlayStateView", play and play.track, mode, modes)
+    native(club.view, "RefreshRecord")
+    if play and mode ~= modes.STOP then
+        loadArt(play.track, function(path)
+            if state.club == club and state.play == play and state.menuMode ~= modes.STOP then
+                native(club.view, "RefreshRecord", path)
+            end
+        end)
+    end
 end
 
 local function volume(value)
@@ -440,6 +520,34 @@ local function setTrack(ctrl, track, index, position)
     end
 end
 
+local function rankRecommendations(primary, related)
+    local artists, providers, played, found, ranked = {}, {}, {}, {}, {}
+    for i = 1, math.min(12, #state.history) do
+        local recent = state.history[i]
+        local artist = string.lower(recent.singer_name or "")
+        if artist ~= "" and not artists[artist] then artists[artist] = (13 - i) * 4 end
+        providers[recent.mwProvider] = (providers[recent.mwProvider] or 0) + 1
+        played[recent.mwKey] = true
+    end
+    for _, tracks in ipairs({primary, related}) do
+        for _, track in ipairs(tracks) do
+            if not found[track.mwKey] then
+                found[track.mwKey] = true
+                local artist = string.lower(track.singer_name or "")
+                local score = (artists[artist] or 0) + (providers[track.mwProvider] or 0)
+                ranked[#ranked + 1] = {track = track, score = score - (played[track.mwKey] and 60 or 0), order = #ranked + 1}
+            end
+        end
+    end
+    table.sort(ranked, function(a, b)
+        if a.score == b.score then return a.order < b.order end
+        return a.score > b.score
+    end)
+    local tracks = {}
+    for i = 1, math.min(40, #ranked) do tracks[i] = ranked[i].track end
+    return tracks
+end
+
 local function recommendations(ctrl)
     if not visible(ctrl) then return end
     local function show(picker, tracks)
@@ -461,14 +569,32 @@ local function recommendations(ctrl)
     feed.loading = true
     catalog("/v1/recommendations", "", function(data, error)
         if state.recommendations ~= feed then return end
-        feed.loading, feed.refreshAt = false, os.time() + 15
         if not data then
+            feed.loading, feed.refreshAt = false, os.time() + 15
             if state.token then note(error) end
             return
         end
-        if providerFailed(data) then note("Los proveedores no pudieron responder."); return end
-        feed.tracks, feed.refreshAt = list(data), os.time() + 120
-        show(state.picker, feed.tracks)
+        if providerFailed(data) then
+            feed.loading, feed.refreshAt = false, os.time() + 15
+            note("Los proveedores no pudieron responder.")
+            return
+        end
+        local primary = list(data)
+        local function finish(related)
+            if state.recommendations ~= feed or state.token ~= token then return end
+            feed.loading, feed.refreshAt = false, os.time() + 120
+            feed.tracks = rankRecommendations(primary, related)
+            show(state.picker, feed.tracks)
+        end
+        local recent = state.history[1]
+        local artist = recent and recent.singer_name
+        if artist and artist ~= "" and #artist <= 160 then
+            catalog("/v1/search", "provider=" .. encode(recent.mwProvider) .. "&q=" .. encode(artist) .. "&", function(result)
+                finish(result and list(result) or {})
+            end)
+        else
+            finish({})
+        end
     end)
 end
 
@@ -482,6 +608,51 @@ local function nextRecommendation(ctrl, sequence, start)
         end
     end
     return false
+end
+
+local function playQueue(ctrl)
+    local track = table.remove(state.queue, 1)
+    if not track then return false end
+    setTrack(ctrl, track, 1)
+    if visible(ctrl) then ctrl:RefreshMusicList() end
+    return true
+end
+
+local function advance(ctrl)
+    if not state.token or state.expires <= os.time() then
+        note("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+        return
+    end
+    if playQueue(ctrl) then return end
+    local play = state.play
+    if play and play.sequence and nextRecommendation(ctrl, play.sequence, play.sequenceIndex + 1) then return end
+    local feed = state.recommendations
+    if feed and feed.token == state.token and nextRecommendation(ctrl, feed.tracks, 1) then return end
+    recommendations(ctrl)
+    note("No hay otra pista en la cola ni en las recomendaciones.")
+end
+
+local function changePlayback(ctrl, pause)
+    local play = state.play
+    if not play or play.loading then return end
+    if pause and play.started then
+        if operate(play, "Pause") then
+            play.position, play.started = clock(play), nil
+        else
+            note("El reproductor no pudo pausar la pista.")
+        end
+    elseif not pause and not play.started then
+        if operate(play, "Resume") then
+            play.started = os.time()
+        else
+            local position = play.track.song_play_time > play.position and play.position or 0
+            local sequence, sequenceIndex = play.sequence, play.sequenceIndex
+            setTrack(ctrl, play.track, play.index, position)
+            state.play.sequence, state.play.sequenceIndex = sequence, sequenceIndex
+        end
+    end
+    updatePlayer(ctrl, false)
+    updateMenu()
 end
 
 local function searchPage(ctrl, query, emptyPages)
@@ -548,22 +719,7 @@ local function attachPicker(ctrl, ui)
         end
         if nextButton and not nextKey then
             local ok, key = native(dispatcher, "addEventListener", nextButton, UIEventType_Click, function()
-                if not visible(ctrl) then return end
-                if not state.token or state.expires <= os.time() then
-                    note("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
-                    return
-                end
-                local feed = state.recommendations
-                if not feed or feed.token ~= state.token or #feed.tracks == 0 then
-                    recommendations(ctrl)
-                    if not state.recommendations or #state.recommendations.tracks == 0 then
-                        note("Las recomendaciones todavía no están disponibles.")
-                    end
-                    return
-                end
-                local play = state.play
-                if play and play.sequence and nextRecommendation(ctrl, play.sequence, play.sequenceIndex + 1) then return end
-                nextRecommendation(ctrl, feed.tracks, 1)
+                if visible(ctrl) then advance(ctrl) end
             end)
             if ok and key then
                 nextKey = key
@@ -575,11 +731,20 @@ local function attachPicker(ctrl, ui)
     if ctrl.define and type(ctrl.define.leftInfos) == "table" then
         local entries = {}
         for _, item in ipairs(ctrl.define.leftInfos) do entries[#entries + 1] = item end
-        entries[#entries + 1] = {title = language()[1], type = ABOUT}
+        local credits, menu = language()
+        entries[#entries + 1] = {title = menu[1], type = QUEUE}
+        entries[#entries + 1] = {title = credits[1], type = ABOUT}
         ctrl.define.leftInfos = entries
     end
     function ctrl:OnClickLeftItem(kind)
         if kind == ABOUT then about(self); return end
+        if kind == QUEUE then
+            model:SetMusicList(QUEUE, state.queue)
+            model:AddDetailMusicList(state.queue)
+            model:SetListType(QUEUE)
+            self:RefreshMusicList()
+            return
+        end
         inheritedLeft(self, kind)
     end
 
@@ -635,6 +800,19 @@ local function attachPicker(ctrl, ui)
             about(ctrl)
             return
         end
+        if type(text) == "string" and text:match("^%s*/queue%s*$") then
+            input:setText("")
+            ctrl:OnClickLeftItem(QUEUE)
+            ctrl:RefreshLeftList()
+            return
+        end
+        if type(text) == "string" and text:match("^%s*/queue%s+add%s*$") then
+            input:setText("")
+            local selected = ctrl:GetSelectMusic()
+            if selected and selected.mwKey then ctrl:OnAddMusic(selected.song_id)
+            else note("Selecciona una pista para añadirla a la cola.") end
+            return
+        end
         if code then
             input:setText("")
             pair(code)
@@ -645,6 +823,9 @@ local function attachPicker(ctrl, ui)
     function ctrl:GetSearchList(query) searchPage(self, query, 0) end
     function ctrl:SetPlayingMusic(track, index)
         if not track or not track.mwKey then return end
+        for i, queued in ipairs(state.queue) do
+            if queued.mwKey == track.mwKey then table.remove(state.queue, i); break end
+        end
         setTrack(self, track, index)
         if model:GetListType() == model.LISTTYPE.RECOMMEND then
             local tracks = model:GetMusicList(model.LISTTYPE.RECOMMEND)
@@ -654,27 +835,19 @@ local function attachPicker(ctrl, ui)
         end
     end
     function ctrl:OnButtonStateChange(buttonState)
-        local play = state.play
-        if not play or play.loading then return end
-        if buttonState == self.model.PLAYSTATE.STOP and play.started then
-            if operate(play, "Pause") then
-                play.position, play.started = clock(play), nil
-            else
-                note("El reproductor no pudo pausar la pista.")
-            end
-        elseif buttonState == self.model.PLAYSTATE.PLAY and not play.started then
-            if operate(play, "Resume") then
-                play.started = os.time()
-            else
-                local position = play.track.song_play_time > play.position and play.position or 0
-                setTrack(self, play.track, play.index, position)
-            end
-        end
-        updatePlayer(self, false)
+        if buttonState == model.PLAYSTATE.STOP then changePlayback(self, true)
+        elseif buttonState == model.PLAYSTATE.PLAY then changePlayback(self, false) end
     end
     function ctrl:OnAddMusic(id)
         local track = self.model:GetMusicDetailByID(id)
-        if track and track.mwKey then remember(track); self:RefreshMusicList() end
+        if not track or not track.mwKey then return end
+        if #state.queue >= 50 then note("La cola admite hasta 50 pistas."); return end
+        for _, queued in ipairs(state.queue) do
+            if queued.mwKey == track.mwKey then return end
+        end
+        state.queue[#state.queue + 1] = track
+        note("Pista añadida a la cola.")
+        self:RefreshMusicList()
     end
     function ctrl:OnClickMusicSure()
         local track = self:GetSelectMusic()
@@ -686,24 +859,9 @@ local function attachPicker(ctrl, ui)
         if not closeKey then closePicker() end
     end
     function ctrl:loadAlbumPic(track)
-        if not track or not track.album_pic or not g_photo_root then return end
-        local path = g_photo_root .. "mw_music_" .. state.epoch .. "_" .. track.song_id .. ".jpg_"
-        local function paint()
+        loadArt(track, function(path)
             if visible(ctrl) and state.play and state.play.track.song_id == track.song_id then ctrl:refreshAlbumPic(path) end
-        end
-        if state.loadedArt[path] then paint(); return end
-        if state.pendingArt[path] or not ns_http or not ns_http.func or type(ns_http.func.downloadFile) ~= "function" then return end
-        if type(gFunc_isStdioFileExist) ~= "function" or type(gFunc_renameStdioPath) ~= "function" then return end
-        state.pendingArt[path] = true
-        local temp = path .. ".tmp"
-        ns_http.func.downloadFile(track.album_pic, temp, nil, function(_, result)
-            state.pendingArt[path] = nil
-            if result == 0 and gFunc_isStdioFileExist(temp) then
-                gFunc_renameStdioPath(temp, path)
-                state.loadedArt[path] = gFunc_isStdioFileExist(path)
-                if state.loadedArt[path] then paint() end
-            end
-        end, { filePath = temp })
+        end)
     end
     model:SetMusicList(model.LISTTYPE.NEAR, state.history)
     model:AddDetailMusicList(state.history)
@@ -735,9 +893,20 @@ local function attachClub(ui, club)
     if club.mwPrivate then return end
     club.mwPrivate = true
     local inheritedVolume = club.OnButtonVoice
+    local inheritedPlay, inheritedNext = club.M_playerButtonPlayClick, club.M_playerButtonNextClick
     function club:OnButtonVoice()
         if inheritedVolume then inheritedVolume(self) end
         if self.model then volume(self.model:GetVolume()) end
+    end
+    function club:M_playerButtonPlayClick(...)
+        local play = state.play
+        if play and (play.player or play.loading) then changePlayback(state.picker, play.started ~= nil)
+        elseif inheritedPlay then inheritedPlay(self, ...) end
+    end
+    function club:M_playerButtonNextClick(...)
+        local play = state.play
+        if play and (play.player or play.loading) then advance(state.picker)
+        elseif inheritedNext then inheritedNext(self, ...) end
     end
     function club:OpenMusicPlayer()
         state.pickerWanted = true
@@ -786,6 +955,23 @@ local function refreshScene()
 end
 
 local function tick()
+    local uid = accountUid()
+    if uid and state.uid ~= uid then
+        stop(state.play)
+        state.uid, state.history, state.queue, state.historyGeneration = uid, {}, {}, nil
+        state.play, state.token, state.recommendations = nil, nil, nil
+        state.pairRevision = state.pairRevision + 1
+        readHistory()
+        if visible(state.picker) then
+            local model = state.picker.model
+            model:ClearSearchList()
+            model:SetPlaying(false)
+            model:SetMusicList(model.LISTTYPE.NEAR, state.history)
+            model:AddDetailMusicList(state.history)
+            state.picker:OnClickLeftItem(model.LISTTYPE.RECOMMEND)
+            state.picker:RefreshLeftList()
+        end
+    end
     refreshScene()
     local picker, feed = state.picker, state.recommendations
     if visible(picker) and picker.model:GetListType() == picker.model.LISTTYPE.RECOMMEND
@@ -814,8 +1000,8 @@ local function tick()
                     or "Mini World no recibió audio del proveedor a tiempo.")
             end
         elseif play.started and play.track.song_play_time > 0 and clock(play) >= play.track.song_play_time then
-            local continued = play.sequence and state.token and state.expires > os.time()
-                and nextRecommendation(state.picker, play.sequence, play.sequenceIndex + 1)
+            local continued = state.token and state.expires > os.time() and (playQueue(state.picker)
+                or (play.sequence and nextRecommendation(state.picker, play.sequence, play.sequenceIndex + 1)))
             if not continued then
                 stop(play)
                 play.position, play.started, play.player = 0, nil, nil
@@ -823,27 +1009,36 @@ local function tick()
             end
         end
     end
-
+    updateMenu()
 end
 
 local function guardedTick()
+    state.lastTick = os.time()
     if not pcall(tick) and not state.tickError then
         state.tickError = true
         note("Mini World aún no puede restaurar el reproductor.")
     end
 end
 
-local function initialize()
+local function watchScheduler()
     local scheduler = instance("MiniUIScheduler")
-    if not scheduler or type(scheduler.regGloabel) ~= "function" or not scheduler.luaScheduler then
-        deferred(2, initialize)
-        return
+    if scheduler and scheduler.luaScheduler then
+        local handle = scheduler.luaScheduler
+        if not state.schedulerKey or state.scheduler ~= scheduler or state.schedulerHandle ~= handle
+            or os.time() - (state.lastTick or 0) >= 6 then
+            if state.schedulerKey then native(state.scheduler, "unreg", state.schedulerKey) end
+            local ok, key = native(scheduler, "regGloabel", guardedTick, 0.5, -1, 0, false)
+            state.schedulerKey = ok and key or nil
+            state.scheduler, state.schedulerHandle, state.lastTick = scheduler, handle, os.time()
+        end
     end
-    if not state.schedulerKey then
-        readHistory()
-        state.schedulerKey = scheduler:regGloabel(guardedTick, 0.5, -1, 0, false)
-        state.scheduler = scheduler
-    end
+    deferred(2, watchScheduler)
+end
+
+local function initialize()
+    state.uid = accountUid()
+    readHistory()
+    watchScheduler()
     rawset(_G, "MWMusicConnect", pair)
     rawset(_G, "MWMusicVolume", volume)
     rawset(_G, "MWMusicAbout", function() about(state.picker) end)

@@ -77,7 +77,7 @@ Start with `docker compose --env-file .env -f deploy/compose.yaml -f deploy/comp
 
 ## Lua client setup
 
-Copy the client example and put your server's HTTPS origin in `api_url`. Set `author`, `bio_url`, and `discord_url` if you want a credit and links in About. The link buttons copy their HTTPS addresses when the game exposes its clipboard function.
+Copy the client example and put your server's HTTPS origin in `api_url`. Set `author`, `site_url`, `bio_url`, and `discord_url` if you want a credit and links in About. Supply `open_url` only if your runtime provides a documented URL opener. Otherwise the client displays the address.
 
 ```powershell
 Copy-Item client/config.example.lua client/config.local.lua
@@ -105,10 +105,19 @@ Serve `dist/site` from your static web host. Keep `site-assets` and `downloads` 
 
 Pass `-Author`, `-BioUrl`, and `-DiscordUrl` to show the creator credit on the page and in the Lua download. `-AuthorUid` adds a Mini World UID to the Lua credit.
 
+Set `MW_SITE_URL` to the public download site's origin on the API server. Pass the same origin as `-SiteUrl` when building the site. The pairing page can then return a linked player to the website, where the Get key button disappears once the API confirms the receipt.
+
+## Releases and rooms
+
+- Use the server and Lua files from the same release. Pairing in 0.2.0 requires protocol 2. [Changelog and archives](CHANGELOG.md).
+- For shared audio in a map you own, install the [room script](client/ROOMS.md) through the official editor. Players can listen to the map's audio without running the downloadable client.
+
 ## Notes
 
 - The selector comes back after a game UI reset or a map change if it was open. Close it from the selector to keep it closed.
 - Recommendations load when you link the client and refresh while the recommendation tab is open. Start a track from that tab to play the remaining recommendations in order, or use Next to skip ahead.
+- The client uses recent artists and providers to rank suggestions. It keeps each recognized Mini World UID's history on that device. The UID is never sent to the API as a credential.
+- Select a track and enter `/queue add` to add it. Open Queue or enter `/queue` to see it. Next and automatic continuation take queued tracks first.
 - The client bundle contains your local settings. Share the clean sources or build a separate bundle for the server you want people to use.
 - The Lua test simulates scene changes and the player. Test the bundle in your own Mini World version before sharing it.
 
@@ -119,6 +128,7 @@ cargo test --manifest-path backend/Cargo.toml --locked
 cargo build --manifest-path backend/Cargo.toml --release --locked
 pwsh -NoProfile -File tests/smoke.ps1 -Binary backend/target/release/mw-music.exe
 lua tests/client.lua
+lua tests/room.lua
 ```
 
 The HTTP smoke test uses Node.js for a local Navidrome fixture. Add `-LivePublicCatalog` to check Audius and Internet Archive metadata.

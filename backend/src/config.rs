@@ -45,10 +45,12 @@ impl Provider {
 pub struct Config {
     pub bind: SocketAddr,
     pub public_url: Url,
+    pub site_url: Option<Url>,
     pub state_dir: PathBuf,
     pub session_secret: String,
     pub agent_secret: Option<String>,
     pub admin_secret: Option<String>,
+    pub room_secret: Option<String>,
     pub jamendo: Option<String>,
     pub audius: Option<HeaderValue>,
     pub navidrome: Option<Navidrome>,
@@ -121,17 +123,30 @@ impl Config {
         let session_secret = secret("SESSION_SECRET")?.ok_or("Falta SESSION_SECRET")?;
         let agent_secret = secret("AGENT_SECRET")?;
         let admin_secret = secret("ADMIN_SECRET")?;
+        let room_secret = secret("MW_ROOM_SECRET")?;
         if agent_secret.as_ref() == Some(&session_secret)
             || admin_secret.as_ref() == Some(&session_secret)
             || (agent_secret.is_some() && agent_secret == admin_secret)
+            || room_secret.as_ref().is_some_and(|room| {
+                room == &session_secret
+                    || Some(room) == agent_secret.as_ref()
+                    || Some(room) == admin_secret.as_ref()
+            })
         {
-            return Err("SESSION_SECRET, AGENT_SECRET y ADMIN_SECRET deben ser distintos".into());
+            return Err("Server secrets must be different".into());
         }
 
         let public_raw = value("MW_PUBLIC_URL").ok_or("MW_PUBLIC_URL is required")?;
         let public_url = parse_url(&public_raw, false)
             .filter(|url| url.path() == "/")
             .ok_or("MW_PUBLIC_URL debe ser un origen HTTPS o HTTP de loopback")?;
+        let site_url = value("MW_SITE_URL")
+            .map(|raw| {
+                parse_url(&raw, false)
+                    .filter(|url| url.path() == "/")
+                    .ok_or("MW_SITE_URL must be an HTTPS or loopback origin")
+            })
+            .transpose()?;
         let bind = value("MW_BIND")
             .as_deref()
             .unwrap_or("0.0.0.0:8080")
@@ -180,12 +195,14 @@ impl Config {
         Ok(Self {
             bind,
             public_url,
+            site_url,
             state_dir: value("MW_STATE_DIR")
                 .unwrap_or_else(|| "data".into())
                 .into(),
             session_secret,
             agent_secret,
             admin_secret,
+            room_secret,
             jamendo,
             audius,
             navidrome,

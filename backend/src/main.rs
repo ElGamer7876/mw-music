@@ -5,6 +5,7 @@ mod config;
 mod media;
 mod providers;
 mod public_pair;
+mod rooms;
 
 use axum::{
     extract::{DefaultBodyLimit, Query, State},
@@ -17,6 +18,12 @@ use axum::{
 use config::{Config, Provider, Settings, Store};
 use futures_util::{stream, StreamExt};
 use providers::{Failure, Track, PAGE_SIZE};
+
+const CLIENT_PROTOCOL: u32 = 2;
+
+fn current_scope(scope: &str) -> String {
+    format!("mw:{CLIENT_PROTOCOL}:{scope}")
+}
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -37,6 +44,9 @@ struct App {
     quotas: auth::Quota,
     auth_quota: auth::Quota,
     public_pair_quota: auth::Quota,
+    pair_status_quota: auth::Quota,
+    room_quota: auth::Quota,
+    rooms: rooms::Rooms,
     admin_quota: auth::Quota,
     catalog_slots: Semaphore,
     media_slots: Arc<Semaphore>,
@@ -92,7 +102,12 @@ impl App {
         scope: &str,
     ) -> Result<(String, u64, Settings), ApiError> {
         let clock = auth::now();
-        let (subject, expires) = auth::verify(&self.config.session_secret, token, scope, clock)?;
+        let (subject, expires) = auth::verify(
+            &self.config.session_secret,
+            token,
+            &current_scope(scope),
+            clock,
+        )?;
         let settings = self.store.settings.lock().await;
         if !settings.active(subject, clock)
             || (subject == auth::AGENT && self.config.agent_secret.is_none())
@@ -128,7 +143,7 @@ impl App {
         let token = auth::sign(
             &self.config.session_secret,
             subject,
-            &format!("{scope}:{id}"),
+            &current_scope(&format!("{scope}:{id}")),
             expiration,
         );
         let mut url = self.config.public_url.clone();
@@ -147,6 +162,7 @@ impl App {
 fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/v1/version", get(|| async { Json(json!({"release": env!("CARGO_PKG_VERSION"), "client_protocol": CLIENT_PROTOCOL})) }))
         .route("/v1/session", post(session))
         .route("/v1/pair", get(pair_query).post(pair_body))
         .route("/v1/pair/prepare", post(prepare_pair))
@@ -159,6 +175,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/v1/azuracast/{id}", get(azuracast::stream))
         .merge(admin::routes())
         .merge(public_pair::routes())
+        .merge(rooms::routes())
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::from_fn(response_headers))
         .with_state(app)
@@ -186,6 +203,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         quotas: auth::Quota::default(),
         auth_quota: auth::Quota::default(),
         public_pair_quota: auth::Quota::default(),
+        pair_status_quota: auth::Quota::default(),
+        room_quota: auth::Quota::default(),
+        rooms: rooms::Rooms::default(),
         admin_quota: auth::Quota::default(),
         catalog_slots: Semaphore::new(4),
         media_slots: Arc::new(Semaphore::new(8)),
@@ -225,7 +245,7 @@ async fn health() -> Json<Value> {
 
 fn session_grant(app: &App, subject: &str, expires: u64, now: u64) -> Json<Value> {
     Json(json!({
-        "token": auth::sign(&app.config.session_secret, subject, "catalog", expires),
+        "token": auth::sign(&app.config.session_secret, subject, &current_scope("catalog"), expires),
         "expires_in": expires.saturating_sub(now),
         "expires_at": expires,
     }))
@@ -252,6 +272,7 @@ async fn session(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Json
 #[serde(deny_unknown_fields)]
 struct PairCode {
     code: String,
+    protocol: Option<u32>,
 }
 
 async fn pair_query(
@@ -296,6 +317,9 @@ async fn prepare_pair(
 
 async fn exchange(app: Arc<App>, input: PairCode) -> Result<Json<Value>, ApiError> {
     app.auth_rate().await?;
+    if input.protocol != Some(CLIENT_PROTOCOL) {
+        return Err(StatusCode::UPGRADE_REQUIRED);
+    }
     if !auth::hex_id(&input.code, 48) {
         return Err(StatusCode::UNAUTHORIZED);
     }

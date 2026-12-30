@@ -4,8 +4,8 @@ use crate::{
     ApiError, App,
 };
 use axum::{
-    extract::State,
-    http::{header, HeaderMap, StatusCode},
+    extract::{Path, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::Html,
     routing::{get, post},
     Json, Router,
@@ -19,6 +19,7 @@ pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/", get(|| async { Html(include_str!("pair/index.html")) }))
         .route("/v1/pair/public", post(issue))
+        .route("/v1/pair/public/{receipt}", get(status))
         .route(
             "/mw-icon.png",
             get(|| async {
@@ -86,7 +87,7 @@ async fn issue(
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
             settings.public_devices.insert(
-                id,
+                id.clone(),
                 Device {
                     label: "Public portal".into(),
                     expires_at: now + auth::DEVICE_TTL,
@@ -99,6 +100,39 @@ async fn issue(
         .await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"code": code, "expires_in": auth::PAIR_TTL})),
+        Json(
+            json!({"code": code, "expires_in": auth::PAIR_TTL, "receipt": id,
+            "site": app.config.site_url.as_ref().map(|url| url.as_str())}),
+        ),
     ))
+}
+
+async fn status(
+    State(app): State<Arc<App>>,
+    Path(receipt): Path<String>,
+    request: HeaderMap,
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
+    if !auth::hex_id(&receipt, 32) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    app.pair_status_quota.check(Some(&receipt), 30, 600)?;
+    let now = auth::now();
+    let settings = app.store.settings.lock().await;
+    let device = settings.public_devices.get(&receipt);
+    let state = match device {
+        Some(device) if device.expires_at > now && device.pair_digest.is_none() => "linked",
+        Some(device) if device.expires_at > now && device.pair_until > now => "pending",
+        _ => "expired",
+    };
+    let mut headers = HeaderMap::new();
+    if let Some(site) = &app.config.site_url {
+        let origin = site.origin().ascii_serialization();
+        headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        if let Ok(origin) = HeaderValue::from_str(&origin) {
+            if request.get(header::ORIGIN) == Some(&origin) {
+                headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            }
+        }
+    }
+    Ok((headers, Json(json!({"status": state}))))
 }
