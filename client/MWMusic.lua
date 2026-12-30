@@ -838,7 +838,9 @@ local function attachPicker(ctrl, ui)
         if buttonState == model.PLAYSTATE.STOP then changePlayback(self, true)
         elseif buttonState == model.PLAYSTATE.PLAY then changePlayback(self, false) end
     end
-    function ctrl:OnAddMusic(id)
+    function ctrl:OnAddMusic(id, nativePlayback)
+        -- El botón nativo de reproducir llama a este método después de iniciar la pista.
+        if nativePlayback ~= nil then return end
         local track = self.model:GetMusicDetailByID(id)
         if not track or not track.mwKey then return end
         if #state.queue >= 50 then note("La cola admite hasta 50 pistas."); return end

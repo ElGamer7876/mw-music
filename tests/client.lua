@@ -119,8 +119,12 @@ local function createPicker()
         end
     end
     function model:ClearSearchList() self.lists[3] = {list = {}, count = 0, total_count = 0} end
-    function model:AddDetailMusicList() end
-    function model:AddDetailMusic() end
+    model.details = {}
+    function model:AddDetailMusicList(tracks)
+        for _, track in ipairs(tracks) do self:AddDetailMusic(track) end
+    end
+    function model:AddDetailMusic(track) self.details[track.song_id] = track end
+    function model:GetMusicDetailByID(id) return self.details[id] end
     function model:AddRecentPlay(track) table.insert(self.lists[2], 1, track) end
     function model:SetPlayingMusic(track) self.playingTrack = track end
     function model:SetPlaying(value) self.playing = value end
@@ -144,6 +148,7 @@ local function createPicker()
     function ctrl:Reset() end
     function ctrl:RefreshMusicList() end
     function ctrl:RefreshLeftList() end
+    function ctrl:GetSelectMusic() return self.selected end
     return ctrl
 end
 
@@ -244,7 +249,15 @@ assert(data.list[1].song_id ~= data.list[2].song_id, "IDs de proveedores distint
 picker:GetSearchList("pista & voz")
 assert(lastGet:find("offset=20", 1, true))
 assert(data.count == 3 and data.total_count == 3, "paginación con deduplicación")
+picker:OnAddMusic(data.list[1].song_id, data.list[1])
+picker:OnClickLeftItem("mw-music-queue")
+assert(#picker.model:GetMusicList("mw-music-queue") == 0, "reproducir con el icono nativo no añade otra copia")
+picker.selected = data.list[1]
+picker.view.widget.searchEdit.text = "/queue add"
+picker.view:OnSearchMusic()
+assert(#picker.model:GetMusicList("mw-music-queue") == 1, "la cola admite añadir una pista seleccionada")
 picker:SetPlayingMusic(data.list[1], 1)
+assert(#picker.model:GetMusicList("mw-music-queue") == 0, "al reproducir una pista sale de la cola")
 tick()
 assert(picker.model.playing and played == 1)
 assert(menuTrack and menuTrack.mwKey == "jamendo:1" and menuCover and menuCover:match("%.jpg_$"), "el menú muestra la pista y su carátula")
