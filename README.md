@@ -77,7 +77,7 @@ Start with `docker compose --env-file .env -f deploy/compose.yaml -f deploy/comp
 
 ## Lua client setup
 
-Copy the client example and put your server's HTTPS origin in `api_url`. `author` is optional and appears in About.
+Copy the client example and put your server's HTTPS origin in `api_url`. Set `author`, `bio_url`, and `discord_url` if you want a credit and links in About. The link buttons copy their HTTPS addresses when the game exposes its clipboard function.
 
 ```powershell
 Copy-Item client/config.example.lua client/config.local.lua
@@ -103,9 +103,12 @@ pwsh -NoProfile -File site/build.ps1 -ApiUrl https://api.example.com
 
 Serve `dist/site` from your static web host. Keep `site-assets` and `downloads` at the root of the site. To serve it from a dedicated HTTPS host in Nginx, use the [static locations example](deploy/nginx/mw-music-site.locations.conf.example). The **Get key** links open your API's pairing page, where players generate a key and copy the `/mw` command. Each key can be used once within five minutes.
 
+Pass `-Author`, `-BioUrl`, and `-DiscordUrl` to show the creator credit on the page and in the Lua download. `-AuthorUid` adds a Mini World UID to the Lua credit.
+
 ## Notes
 
 - The selector comes back after a game UI reset or a map change if it was open. Close it from the selector to keep it closed.
+- Recommendations load when you link the client and refresh while the recommendation tab is open. Start a track from that tab to play the remaining recommendations in order, or use Next to skip ahead.
 - The client bundle contains your local settings. Share the clean sources or build a separate bundle for the server you want people to use.
 - The Lua test simulates scene changes and the player. Test the bundle in your own Mini World version before sharing it.
 

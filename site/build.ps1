@@ -1,5 +1,9 @@
 param(
     [Parameter(Mandatory)] [uri]$ApiUrl,
+    [string]$Author = '',
+    [ValidatePattern('^[0-9]+$')] [string]$AuthorUid,
+    [uri]$BioUrl,
+    [uri]$DiscordUrl,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../dist/site')
 )
 
@@ -8,6 +12,13 @@ if (!$ApiUrl.IsAbsoluteUri -or $ApiUrl.Scheme -ne 'https' -or !$ApiUrl.Host -or
     $ApiUrl.UserInfo -or $ApiUrl.AbsolutePath -ne '/' -or $ApiUrl.Query -or $ApiUrl.Fragment) {
     throw 'Use the HTTPS origin that serves the pairing portal and API.'
 }
+foreach ($link in @($BioUrl, $DiscordUrl)) {
+    if ($null -ne $link -and (!$link.IsAbsoluteUri -or $link.Scheme -ne 'https' -or !$link.Host -or $link.UserInfo)) {
+        throw 'Creator links must be absolute HTTPS URLs without credentials.'
+    }
+}
+if ($Author -match '[\x00-\x1f\x7f-\x9f]') { throw 'The author name must be on one line.' }
+if ($AuthorUid -and !$Author) { throw 'Set the author name before setting a Mini World UID.' }
 
 $origin = $ApiUrl.GetLeftPart([UriPartial]::Authority)
 $encoding = [Text.UTF8Encoding]::new($false)
@@ -24,12 +35,29 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.css') -Destination $assets
 
 $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index.html'))
 $portal = [Net.WebUtility]::HtmlEncode($origin + '/')
-[IO.File]::WriteAllText((Join-Path $output 'index.html'), $template.Replace('__PAIRING_URL__', $portal), $encoding)
+$links = @(
+    if ($BioUrl) { '<a class="button secondary" href="' + [Net.WebUtility]::HtmlEncode($BioUrl.AbsoluteUri) + '">Visit bio</a>' }
+    if ($DiscordUrl) { '<a class="button secondary" href="' + [Net.WebUtility]::HtmlEncode($DiscordUrl.AbsoluteUri) + '">Join Discord</a>' }
+)
+$creator = ''
+if ($Author -or $links.Count) {
+    $title = if ($Author) { 'Created by ' + [Net.WebUtility]::HtmlEncode($Author) } else { 'Creator links' }
+    $creator = '<section class="section" aria-labelledby="creator-title"><h2 id="creator-title">' + $title + '</h2>'
+    if ($links.Count) { $creator += '<div class="actions">' + ($links -join ' ') + '</div>' }
+    $creator += '</section>'
+}
+[IO.File]::WriteAllText((Join-Path $output 'index.html'), $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator), $encoding)
 
 $config = [IO.Path]::GetTempFileName()
 try {
-    $luaOrigin = ConvertTo-Json -Compress -InputObject $origin
-    [IO.File]::WriteAllText($config, "MWMusicConfig = { api_url = $luaOrigin }", $encoding)
+    $lua = @('MWMusicConfig = {')
+    $clientAuthor = if ($AuthorUid) { "$Author (UID: $AuthorUid)" } else { $Author }
+    $fields = [ordered]@{ api_url = $origin; author = $clientAuthor; bio_url = $BioUrl.AbsoluteUri; discord_url = $DiscordUrl.AbsoluteUri }
+    foreach ($field in $fields.GetEnumerator()) {
+        if ($field.Value) { $lua += '    ' + $field.Key + ' = ' + (ConvertTo-Json -Compress -InputObject $field.Value) + ',' }
+    }
+    $lua += '}'
+    [IO.File]::WriteAllText($config, ($lua -join "`n"), $encoding)
     & (Join-Path $PSScriptRoot '../client/build.ps1') -ConfigPath $config -OutputPath (Join-Path $downloads 'MWMusic.lua')
 } finally {
     Remove-Item -LiteralPath $config

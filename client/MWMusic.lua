@@ -16,11 +16,11 @@ local HISTORY_LIMIT = 20
 local PROVIDERS = {jamendo = true, audius = true, archive = true, navidrome = true, azuracast = true}
 local ABOUT = "mw-music-about"
 local CREDITS = {
-    en = {"About", "Created by", "Close"},
-    esn = {"Información", "Creado por", "Cerrar"},
-    vie = {"Thông tin", "Tạo bởi", "Đóng"},
-    ptb = {"Sobre", "Criado por", "Fechar"},
-    rus = {"О программе", "Создано", "Закрыть"},
+    en = {"About", "Created by", "Close", "Copy bio", "Copy Discord", "Link copied."},
+    esn = {"Información", "Creado por", "Cerrar", "Copiar bio", "Copiar Discord", "Enlace copiado."},
+    vie = {"Thông tin", "Tạo bởi", "Đóng", "Sao chép hồ sơ", "Sao chép Discord", "Đã sao chép liên kết."},
+    ptb = {"Sobre", "Criado por", "Fechar", "Copiar bio", "Copiar Discord", "Link copiado."},
+    rus = {"О программе", "Создано", "Закрыть", "Копировать био", "Копировать Discord", "Ссылка скопирована."},
 }
 
 if rawget(_G, KEY) then return end
@@ -146,10 +146,12 @@ local function pair(code)
         end
         state.token = data.token
         state.expires = os.time() + lifetime
+        state.recommendations = nil
         note("Dispositivo autorizado.")
         local picker = state.picker
         if picker and picker.model and not picker.model:IsCloseUI() then
             picker:OnClickLeftItem(picker.model.LISTTYPE.RECOMMEND)
+            picker:RefreshLeftList()
         end
     end)
 end
@@ -267,10 +269,31 @@ local function about(ctrl)
     local box = instance("MINIUIMessageBox")
     local copy = language()
     local content = AUTHOR and AUTHOR ~= "" and (copy[2] .. " " .. AUTHOR) or "MW Music"
-    native(box, "ShowMessageBox", 1, "MW Music", content, {copy[3]}, ctrl, {function()
+    local function close()
         native(box, "HideMessageBox")
         if visible(ctrl) then native(ctrl.view, "SelectLeftItem", ctrl.model:GetListType()) end
-    end})
+    end
+    local buttons, actions = {}, {}
+    local function addLink(url, title)
+        if not https(url) then return end
+        buttons[#buttons + 1] = title
+        actions[#actions + 1] = function()
+            local copied = false
+            if type(GetClientInfo) == "function" then
+                local ok, client = pcall(GetClientInfo)
+                if ok then
+                    local called, result = native(client, "clickCopy", url)
+                    copied = called and result ~= false
+                end
+            end
+            local message = copied and (copy[6] .. "\n" .. url) or url
+            native(box, "ShowMessageBox", 1, "MW Music", message, {copy[3]}, ctrl, {close})
+        end
+    end
+    addLink(config.bio_url, copy[4])
+    addLink(config.discord_url, copy[5])
+    if #buttons == 0 then buttons, actions = {copy[3]}, {close} end
+    native(box, "ShowMessageBox", #buttons == 2 and 2 or 1, "MW Music", content, buttons, ctrl, actions)
 end
 
 local function clock(play)
@@ -419,20 +442,46 @@ end
 
 local function recommendations(ctrl)
     if not visible(ctrl) then return end
-    local revision = (ctrl.mwRecRevision or 0) + 1
-    ctrl.mwRecRevision = revision
+    local function show(picker, tracks)
+        if not visible(picker) then return end
+        local model = picker.model
+        model:AddDetailMusicList(tracks)
+        model:SetMusicList(model.LISTTYPE.RECOMMEND, tracks)
+        if model:GetListType() == model.LISTTYPE.RECOMMEND then picker:RefreshMusicList() end
+    end
+    local token = state.token
+    if not token or state.expires <= os.time() then show(ctrl, {}); return end
+    local feed = state.recommendations
+    if not feed or feed.token ~= token then
+        feed = {token = token, tracks = {}, refreshAt = 0}
+        state.recommendations = feed
+    end
+    show(ctrl, feed.tracks)
+    if feed.loading or feed.refreshAt > os.time() then return end
+    feed.loading = true
     catalog("/v1/recommendations", "", function(data, error)
-        if not visible(ctrl) or revision ~= ctrl.mwRecRevision then return end
+        if state.recommendations ~= feed then return end
+        feed.loading, feed.refreshAt = false, os.time() + 15
         if not data then
             if state.token then note(error) end
             return
         end
         if providerFailed(data) then note("Los proveedores no pudieron responder."); return end
-        local tracks = list(data)
-        ctrl.model:AddDetailMusicList(tracks)
-        ctrl.model:SetMusicList(ctrl.model.LISTTYPE.RECOMMEND, tracks)
-        if ctrl.model:GetListType() == ctrl.model.LISTTYPE.RECOMMEND then ctrl:RefreshMusicList() end
+        feed.tracks, feed.refreshAt = list(data), os.time() + 120
+        show(state.picker, feed.tracks)
     end)
+end
+
+local function nextRecommendation(ctrl, sequence, start)
+    for i = start, #sequence do
+        local item = sequence[i]
+        if item.mwKey and (not state.play or state.play.track.mwKey ~= item.mwKey) then
+            setTrack(ctrl, item, i)
+            state.play.sequence, state.play.sequenceIndex = sequence, i
+            return true
+        end
+    end
+    return false
 end
 
 local function searchPage(ctrl, query, emptyPages)
@@ -442,7 +491,6 @@ local function searchPage(ctrl, query, emptyPages)
     catalog("/v1/search", "q=" .. encode(query) .. "&offset=" .. offset .. "&", function(data, error)
         if not visible(ctrl) or revision ~= ctrl.mwRevision then return end
         ctrl.model:SetIsSearching(false)
-        if type(ShowLoadLoopFrame) == "function" then ShowLoadLoopFrame(false) end
         if not data then note(error); return end
         if providerFailed(data) then note("Los proveedores no pudieron responder."); return end
         local nextOffset = tonumber(data.next_offset)
@@ -482,6 +530,47 @@ local function attachPicker(ctrl, ui)
     local inheritedLeft = ctrl.OnClickLeftItem
     local inheritedSearchMusic = ctrl.SearchMusic
     local inheritedSearch = view.OnSearchMusic
+    local closeKey, nextKey, dispatcher
+    local closeButton = view.widget and view.widget.bouttonClose
+    local nextButton = view.widget and view.widget.bouttonNext
+
+    local function closePicker()
+        state.pickerWanted = false
+        if ctrl.model then ctrl.model:SetIsCloseUI(true) end
+        native(ui, "CloseUI", PICKER)
+    end
+
+    local function bindButtons()
+        dispatcher = instance("MiniUIEventDispatcher")
+        if closeButton and not closeKey then
+            local ok, key = native(dispatcher, "addEventListener", closeButton, UIEventType_Click, closePicker)
+            if ok then closeKey = key end
+        end
+        if nextButton and not nextKey then
+            local ok, key = native(dispatcher, "addEventListener", nextButton, UIEventType_Click, function()
+                if not visible(ctrl) then return end
+                if not state.token or state.expires <= os.time() then
+                    note("Genera un código en " .. API .. " y pega el comando /mw en el buscador.")
+                    return
+                end
+                local feed = state.recommendations
+                if not feed or feed.token ~= state.token or #feed.tracks == 0 then
+                    recommendations(ctrl)
+                    if not state.recommendations or #state.recommendations.tracks == 0 then
+                        note("Las recomendaciones todavía no están disponibles.")
+                    end
+                    return
+                end
+                local play = state.play
+                if play and play.sequence and nextRecommendation(ctrl, play.sequence, play.sequenceIndex + 1) then return end
+                nextRecommendation(ctrl, feed.tracks, 1)
+            end)
+            if ok and key then
+                nextKey = key
+                native(nextButton, "setVisible", true)
+            end
+        end
+    end
 
     if ctrl.define and type(ctrl.define.leftInfos) == "table" then
         local entries = {}
@@ -496,24 +585,23 @@ local function attachPicker(ctrl, ui)
 
     function ctrl:Refresh()
         state.picker = self
-        self.model:SetMusicList(self.model.LISTTYPE.RECOMMEND, {})
         self.model:SetMusicList(self.model.LISTTYPE.NEAR, state.history)
         self.model:AddDetailMusicList(state.history)
+        bindButtons()
         inheritedRefresh(self)
         updatePlayer(self, true)
     end
     function ctrl:Reset()
         self.mwRevision = (self.mwRevision or 0) + 1
-        self.mwRecRevision = (self.mwRecRevision or 0) + 1
+        if closeKey then native(dispatcher, "removeEventListener", closeButton, closeKey); closeKey = nil end
+        if nextKey then native(dispatcher, "removeEventListener", nextButton, nextKey); nextKey = nil end
         if self.model then
             self.model:SetIsCloseUI(true)
             self.model:SetIsSearching(false)
         end
-        if type(ShowLoadLoopFrame) == "function" then ShowLoadLoopFrame(false) end
         inheritedReset(self)
         if state.picker == self then
             state.picker = nil
-            state.restorePicker = state.pickerWanted
         end
     end
     function ctrl:RequestRecommendList() recommendations(self) end
@@ -555,7 +643,16 @@ local function attachPicker(ctrl, ui)
         inheritedSearch(self)
     end
     function ctrl:GetSearchList(query) searchPage(self, query, 0) end
-    function ctrl:SetPlayingMusic(track, index) setTrack(self, track, index) end
+    function ctrl:SetPlayingMusic(track, index)
+        if not track or not track.mwKey then return end
+        setTrack(self, track, index)
+        if model:GetListType() == model.LISTTYPE.RECOMMEND then
+            local tracks = model:GetMusicList(model.LISTTYPE.RECOMMEND)
+            for i, item in ipairs(tracks or {}) do
+                if item.mwKey == track.mwKey then state.play.sequence, state.play.sequenceIndex = tracks, i; break end
+            end
+        end
+    end
     function ctrl:OnButtonStateChange(buttonState)
         local play = state.play
         if not play or play.loading then return end
@@ -581,13 +678,12 @@ local function attachPicker(ctrl, ui)
     end
     function ctrl:OnClickMusicSure()
         local track = self:GetSelectMusic()
-        if track and track.mwKey then setTrack(self, track, 1)
+        if track and track.mwKey then self:SetPlayingMusic(track, 1)
         else note("Selecciona una pista.") end
     end
     function ctrl:OnClose()
-        state.pickerWanted, state.restorePicker = false, false
-        if self.model then self.model:SetIsCloseUI(true) end
-        ui:CloseUI(PICKER)
+        -- El fondo y la X llaman a OnClose. La X tiene su propio evento para evitar cierres al tocar fuera.
+        if not closeKey then closePicker() end
     end
     function ctrl:loadAlbumPic(track)
         if not track or not track.album_pic or not g_photo_root then return end
@@ -613,14 +709,26 @@ local function attachPicker(ctrl, ui)
     model:AddDetailMusicList(state.history)
 end
 
+local function pickerReady(ui, ctrl)
+    if not visible(ctrl) or ui:GetCtrl("QQMusicTrigger") ~= ctrl then return false end
+    local ok, shown = native(ui, "IsShown", PICKER)
+    return not ok or shown == true
+end
+
 local function openPicker(ui)
-    if visible(state.picker) then return true end
-    ui:OpenUI("QQMusicTrigger", PACKAGE, PICKER, {callbackSelectMusic = function() end})
+    if pickerReady(ui, state.picker) then return true end
+    local existing = ui:GetCtrl("QQMusicTrigger")
+    if existing then
+        ui:ShowUI(PICKER)
+    else
+        ui:OpenUI("QQMusicTrigger", PACKAGE, PICKER, {callbackSelectMusic = function() end})
+    end
     local picker = ui:GetCtrl("QQMusicTrigger")
     if not picker or not picker.model or not picker.view then return false end
+    local wasAttached = picker.mwPrivate
     attachPicker(picker, ui)
-    picker:Refresh()
-    return true
+    if not wasAttached or not visible(picker) then picker:Refresh() end
+    return pickerReady(ui, picker)
 end
 
 local function attachClub(ui, club)
@@ -633,8 +741,7 @@ local function attachClub(ui, club)
     end
     function club:OpenMusicPlayer()
         state.pickerWanted = true
-        state.restorePicker = not openPicker(ui)
-        if state.restorePicker then note("El selector de canciones no está disponible.") end
+        if not openPicker(ui) then note("El selector de canciones no está disponible.") end
     end
 end
 
@@ -646,11 +753,12 @@ local function refreshScene()
         state.root, state.roomStable = root, 0
         -- MiniUISceneMgr removes the UI during a scene change.
         state.club, state.picker = nil, nil
-        state.restorePicker = state.pickerWanted
         return
     end
     if not root then return end
-    state.roomStable = state.roomStable + 1
+    local check, shown = native(root, "isVisible")
+    if check and not shown then state.roomStable = 0; return end
+    state.roomStable = math.min(2, state.roomStable + 1)
     if state.roomStable < 2 then return end
     local ui = instance("MiniUIManager")
     if not ui or type(ui.GetCtrl) ~= "function" then return end
@@ -658,7 +766,6 @@ local function refreshScene()
     if not club then
         if state.club then
             state.club, state.picker = nil, nil
-            state.restorePicker = state.pickerWanted
         end
         if os.time() >= (state.nextOpen or 0) then
             state.nextOpen = os.time() + 4
@@ -669,18 +776,27 @@ local function refreshScene()
     if not club then return end
     state.club = club
     attachClub(ui, club)
-    if state.restorePicker and os.time() >= (state.nextPickerOpen or 0) then
-        state.nextPickerOpen = os.time() + 4
-        if openPicker(ui) then state.restorePicker = false end
+    if state.pickerWanted and not pickerReady(ui, state.picker) then
+        state.picker = nil
+        if os.time() >= (state.nextPickerOpen or 0) then
+            state.nextPickerOpen = os.time() + 4
+            openPicker(ui)
+        end
     end
 end
 
 local function tick()
     refreshScene()
+    local picker, feed = state.picker, state.recommendations
+    if visible(picker) and picker.model:GetListType() == picker.model.LISTTYPE.RECOMMEND
+        and state.token and state.expires > os.time()
+        and (not feed or (not feed.loading and feed.refreshAt <= os.time())) then
+        recommendations(picker)
+    end
     local play = state.play
     if play and play.player then
-        local player = availablePlayer()
-        if player ~= play.player then
+        local player, _, readiness = availablePlayer()
+        if player ~= play.player or readiness ~= play.readiness then
             play.position, play.started, play.loading, play.player = clock(play), nil, false, nil
             updatePlayer(state.picker, true)
         elseif play.loading then
@@ -698,9 +814,13 @@ local function tick()
                     or "Mini World no recibió audio del proveedor a tiempo.")
             end
         elseif play.started and play.track.song_play_time > 0 and clock(play) >= play.track.song_play_time then
-            stop(play)
-            play.position, play.started, play.player = 0, nil, nil
-            updatePlayer(state.picker, true)
+            local continued = play.sequence and state.token and state.expires > os.time()
+                and nextRecommendation(state.picker, play.sequence, play.sequenceIndex + 1)
+            if not continued then
+                stop(play)
+                play.position, play.started, play.player = 0, nil, nil
+                updatePlayer(state.picker, true)
+            end
         end
     end
 
