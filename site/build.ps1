@@ -5,6 +5,7 @@ param(
     [uri]$SiteUrl,
     [uri]$BioUrl,
     [uri]$DiscordUrl,
+    [string]$InnoCompiler,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../dist/site')
 )
 
@@ -51,8 +52,6 @@ if ($Author -or $links.Count) {
     if ($links.Count) { $creator += '<div class="actions">' + ($links -join ' ') + '</div>' }
     $creator += '</section>'
 }
-[IO.File]::WriteAllText((Join-Path $output 'index.html'), $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator).Replace('__RELEASE_VERSION__', $version), $encoding)
-
 $config = [IO.Path]::GetTempFileName()
 try {
     $lua = @('MWMusicConfig = {')
@@ -69,5 +68,14 @@ try {
     Remove-Item -LiteralPath $config
 }
 
-$clientFolder = Join-Path $PSScriptRoot '../client'
-Compress-Archive -LiteralPath (Join-Path $downloads 'MWMusic.lua'), (Join-Path $clientFolder 'install-music.ps1'), (Join-Path $clientFolder 'install-music.cmd'), (Join-Path $clientFolder 'import-music.ps1') -DestinationPath (Join-Path $assets 'MWMusic-Windows.zip') -Force
+$primaryDownload = '<a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>'
+$clientSetup = '<li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime.</p></li>'
+if ($InnoCompiler) {
+    & (Join-Path $PSScriptRoot '../client/windows/build.ps1') -InnoCompiler $InnoCompiler `
+        -LuaFile (Join-Path $downloads 'MWMusic.lua') -Version $version -OutputDirectory $assets
+    $primaryDownload = '<a class="button primary" href="/site-assets/MWMusic-Setup.exe" download>Download for Windows (.exe) <span aria-hidden="true">↓</span></a>'
+    $clientSetup = '<li><h3>Install or load the Lua file</h3><p>Run the Windows setup and choose your Mini World data folder. If your loader supports automatic startup, choose its startup folder. For manual setup, <a href="/downloads/MWMusic.lua" download>download the Lua file</a>.</p></li>'
+}
+$page = $template.Replace('__PAIRING_URL__', $portal).Replace('__CREATOR_SECTION__', $creator)
+$page = $page.Replace('__RELEASE_VERSION__', $version).Replace('__PRIMARY_DOWNLOAD__', $primaryDownload)
+[IO.File]::WriteAllText((Join-Path $output 'index.html'), $page.Replace('__CLIENT_SETUP__', $clientSetup), $encoding)

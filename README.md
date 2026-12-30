@@ -79,9 +79,9 @@ Start with `docker compose --env-file .env -f deploy/compose.yaml -f deploy/comp
 
 ### Windows installer
 
-Extract the Windows package from the download page and run `install-music.cmd` with PowerShell 7 installed. Pick the game data folder. The installer looks for Roaming profiles `miniworddata410` and `miniworddata999` and uses the Steam installation manifest, including Steam libraries on other drives. It only offers folders that exist.
+Run `MWMusic-Setup.exe` from the download page and pick the game data folder. Setup looks for Roaming profiles `miniworddata410` and `miniworddata999` and uses the Steam installation manifest, including Steam libraries on other drives.
 
-If an authorized Lua loader documents a startup scripts folder, enter that folder at the installer prompt. The loader can then load the installed file on launch. Press Enter to keep a persistent copy for manual loading. Choose **Uninstall** from the same installer and specify the same folders to remove the managed Lua file. Imported music, history and preferences stay in the data folder.
+If your compatible Lua loader documents a startup scripts folder, select it during setup. Leave it blank to keep a persistent copy for manual loading. Run a newer setup to update, or remove **MW Music** from **Settings → Apps → Installed apps**. Imported music, history and preferences stay in the data folder.
 
 ### Manual setup
 
@@ -128,6 +128,8 @@ Build the static home page with the HTTPS origin of your API and its pairing por
 ```powershell
 pwsh -NoProfile -File site/build.ps1 -ApiUrl https://api.example.com
 ```
+
+To include the Windows installer, run the site build on Windows with Inno Setup 7. Pass `-InnoCompiler 'C:\path\to\ISCC.exe'` to produce `dist/site/site-assets/MWMusic-Setup.exe`.
 
 Serve `dist/site` from your static web host. Keep `site-assets` and `downloads` at the root of the site. To serve it from a dedicated HTTPS host in Nginx, use the [static locations example](deploy/nginx/mw-music-site.locations.conf.example). The **Get key** links open your API's pairing page, where players generate a key and copy the `/mw` command. Each key can be used once within five minutes.
 

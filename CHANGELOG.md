@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 · Windows setup
+
+- Install and update MW Music from a single Windows executable. Remove it from Windows Settings.
+
 ## 0.2.0 · Player controls
 
 - Use the sidebar to manage the personal queue, open the pairing page or check help. Search box shortcuts still work, including `/help`.

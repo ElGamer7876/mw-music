@@ -29,7 +29,7 @@
         <h1 id="hero-title">Play music<br><em>in Mini World.</em></h1>
         <p class="lead">Play your own MP3s in Mini World or link the online catalog with a one-time key. Pick up where you left off from your recent tracks.</p>
         <div class="actions">
-          <a class="button primary" href="/downloads/MWMusic.lua" download>Download Lua <span aria-hidden="true">↓</span></a>
+          __PRIMARY_DOWNLOAD__
           <a class="button secondary" id="get-key" href="__PAIRING_URL__" aria-describedby="key-notice">Get key <span aria-hidden="true">↗</span></a>
         </div>
         <p class="notice" id="key-notice">Get key opens the online catalog pairing portal. Each key expires after <strong>5 minutes</strong> and works once.</p>
@@ -44,12 +44,10 @@
     <section class="section" id="setup" aria-labelledby="setup-title">
       <h2 id="setup-title">Set up the player</h2>
       <ol class="setup-list">
-        <li><h3>Load the Lua file</h3><p>Open <code>MWMusic.lua</code> in a compatible Mini World Lua runtime. The download is a script. You’ll need your own script loader.</p></li>
+        __CLIENT_SETUP__
         <li><h3>Link the online catalog</h3><p>Use <strong>Get key</strong> in the player or <a href="__PAIRING_URL__">open the pairing page</a>. Select <strong>Generate code</strong> and copy the key.</p></li>
         <li><h3>Link it in-game</h3><p>Paste the copied text into the MW Music search box and submit it. The Get key button disappears when the link is verified.</p></li>
       </ol>
-      <div class="actions"><a class="button secondary" href="/site-assets/MWMusic-Windows.zip" download>Windows installer</a></div>
-      <p>The installer can place the Lua file in the startup folder of a compatible loader that documents automatic script loading.</p>
     </section>
 
     <section class="section" id="local-music" aria-labelledby="local-title">
